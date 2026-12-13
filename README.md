@@ -1,6 +1,6 @@
 # BombeRLe — a Bomberman RL agent, live in the browser
 
-**Play the original 17 × 17 arena, watch a real recorded round, and read the experiment log behind a NumPy DQN.**
+**Pick HOPE, Linear Q or the rule-based bot, then watch a real tournament in the classic 17 × 17 arena.**
 
 [**Open the live showcase →**](https://umutalperencengiz.github.io/bomberman-rl-agent/)
 
@@ -10,41 +10,57 @@
 
 The final project for *ML Essentials*: four agents, one classic Bomberman arena, and a reinforcement-learning agent trained to collect coins, dodge crates and survive its own bombs.
 
+There is no human play on the site. You choose which robot to back and how many rounds to run; the arena then runs a real tournament with the trained policies.
+
 The showcase is a static site. It contains:
 
-- **A playable arena** — you versus three ports of the original rule-based agents, same arena, same bomb timer, same one-hit rules.
-- **A recorded round** — seed 19 of `irmak_umut`, replayed step by step through the same engine and verified against the saved result.
-- **The real scorecard** — baseline, dueling DQN, candidate and tabular Q-learning on the final EK-2 card.
-- **The training ladder** — thirteen EK-2 configurations from E15 to E19, with mean score and standard error.
-- **Source and downloads** — the exact agent code, the final report, and the full training archive.
+- **A live tournament** — back HOPE, Linear Q or the rule-based bot against three rule-based opponents. Every round is a real game played by the exported weights, not an animation of a saved result.
+- **A recorded round** — seed 19 of HOPE, replayed step by step through the same engine and verified against the saved result.
+- **The final scorecard** — the report's Table 8: Linear Q, HOPE, the PyTorch agent and the rule-based baseline, with 95% confidence intervals.
+- **The training log** — eleven measured evaluations across rewards, duelling streams, curriculum and opponents, with the report's own effect sizes.
+- **Source and downloads** — the submitted HOPE folder, the full training source, the final report and the browser data.
 
-No result on the page is hand-typed. `tools/build_site_data.py` reads the repository's run artifacts and generates the data files the site renders.
+The report's Table 8 is transcribed once in `tools/build_site_data.py`; the replay, the ten boards and the exported HOPE and Linear Q weights are read from files in this repository.
 
 ## The honest result
 
-The learned agents collect coins. They still trail the hand-coded baseline on raw score, and the candidate's main failure mode is standing next to its own blast.
+HOPE was the agent submitted to the tournament. It is not the highest raw score: Linear Q edges it, and the two are statistically tied.
 
-Final EK-2 card — classic arena, three rule-based opponents, 100 rounds across 10 seeds:
+Final card — classic arena, three rule-based opponents, 100 rounds on each of ten boards, exploration off. The ± is a 95% t-interval over the ten board means:
 
-| Agent | Mean score / round | Coins / round | Suicide rate | Survival (steps) |
-| --- | ---: | ---: | ---: | ---: |
-| Rule-based baseline | **5.041** | 3.10 | 20.0% | 289 |
-| Dueling DQN | 4.857 | 2.83 | 29.9% | 273 |
-| **DQN candidate (`irmak_umut`)** | **4.525** | 2.58 | 28.7% | 321 |
-| Q-learned | 2.912 | 2.03 | 39.4% | 289 |
+| Agent | Mean score / round | Coins / round | Kills / round | Suicides / round | Margin vs best opponent |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linear Q | **4.995 ± 0.121** | 2.680 | 0.463 | 0.411 | 1.765 |
+| **HOPE (submitted)** | **4.831 ± 0.342** | 2.746 | 0.417 | 0.290 | 1.400 |
+| Duelling DQN (PyTorch) | 4.246 ± 0.268 | 2.446 | 0.360 | 0.297 | 0.886 |
+| rule_based | 3.317 ± 0.247 | 2.247 | 0.214 | 0.528 | — |
 
-The recorded round is the candidate at its best, not its average: seed 19 finishes with **13 points, 3 coins, 2 eliminations, 0 suicides and all 400 steps survived**.
+HOPE was chosen for its behaviour rather than its scorecard position: roughly one-third fewer suicides than Linear Q, slightly more coins per round, and better spatial control. The score difference is −0.164 with an interval of [−0.435, +0.107], so the report keeps both agents on the same step of the podium.
 
-## Play locally
+The recorded round is one game, not an average: seed 19 finishes with **8 points, 3 coins, 1 elimination, 0 suicides and all 400 steps survived**.
+
+The report also records arms that did not work. Training against a fixed three-bot lobby beat a staged curriculum; mixing the number of opponents cost 0.489 and behaved like forgetting; the two largest gains in the project came from reward realignment (+1.866 PyTorch, +1.435 linear), not from adding parameters.
+
+## Run it locally
 
 ```bash
 git clone https://github.com/umutalperencengiz/bomberman-rl-agent.git
 cd bomberman-rl-agent
 pip install -r requirements.txt
-python main.py play --my-agent irmak_umut --scenario classic
+python main.py play --my-agent HOPE --scenario classic
 ```
 
 The Python environment needs `pygame`, `numpy` and `torch`. The showcase itself has no runtime dependencies beyond a browser.
+
+## The browser tournament
+
+- HOPE and Linear Q run their real exported NumPy weights, ported to JavaScript with the exact `v1_handcrafted` feature stack, danger map and escape checks. The JavaScript port was checked against Python on 320 state fixtures: max Q difference 2.3 × 10⁻⁵ and zero argmax mismatches.
+- All four agents play the original rules: 17 × 17 arena, nine coins, 75% crate density, bomb timer 4, blast radius 3, 400 steps, +1 coin, +5 kill, one hit.
+- Each round is seeded by board and round number, so a given setup always plays out the same way.
+- Boards are ten classic arenas generated with seeds 100–109; ten rounds cover each board once.
+- A round stops early when the robot you backed is knocked out.
+- A browser tournament is a demonstration, not the 100 × 10 benchmark. The page labels the live average separately from the report card.
+- Only HOPE, Linear Q and the rule-based bot are selectable. The PyTorch weights were never exported for the browser, so that agent is shown in the scorecard only.
 
 ## Regenerate the site data
 
@@ -55,9 +71,11 @@ python tools/build_site_data.py
 This rebuilds:
 
 - `docs/assets/data/replay.json` and `replay.js` — the recorded seed-19 round
-- `docs/assets/data/stats.js` — final scorecard and EK-2 experiment summaries
-- `docs/assets/data/source.js` — the six-file source viewer bundle
-- `docs/assets/files/bomberman-rl-source.zip` — the training archive
+- `docs/assets/data/models.js` and `models.json` — HOPE and Linear Q weights at 8 decimals
+- `docs/assets/data/boards.js` and `boards.json` — ten classic boards (seeds 100–109)
+- `docs/assets/data/stats.js` — the report scorecard and the eleven measured bars
+- `docs/assets/data/source.js` — the vendored source viewer bundle
+- `docs/assets/files/` — the report, the HOPE submission and the training archive
 
 To preview the static site:
 
@@ -71,11 +89,11 @@ Then open `http://127.0.0.1:8010/`.
 ## Repository layout
 
 ```
-agent_code/        tournament agent submissions
+agent_code/        tournament agent submissions, including HOPE
 bbrl/              training library: features, rewards, DQN, evaluation
 configs/           experiment configurations
-runs/              training summaries and EK-2 evaluation cards
-replays/           recorded candidate rounds
+replays/           recorded HOPE round
+results/           saved result cards next to the recording
 tools/             showcase data generator
 docs/              static GitHub Pages site
 environment.py     authoritative game rules
@@ -84,10 +102,10 @@ main.py            entry point: train, evaluate and play
 
 ## Rules the browser port preserves
 
-- 17 × 17 arena; walls on the border and on every even coordinate.
+- 17 × 17 arena; walls on the border and wherever both coordinates are even.
 - Nine coins, 75% crate density, four spawn corners.
-- Bomb timer 4, blast radius 3, one-hit death.
-- 400-step round budget.
+- Bomb timer 4, blast radius 3, one-hit elimination.
+- 400-step round budget and the 0.5-second action limit.
 - +1 per coin, +5 per elimination.
 
 ## Credits

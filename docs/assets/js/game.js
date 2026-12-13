@@ -106,13 +106,16 @@
     var coins = layout.coins.map(function (coin) {
       var x = coin[0];
       var y = coin[1];
+      var collectable =
+        typeof coin.collectable === "boolean"
+          ? coin.collectable
+          : typeof coin[2] === "boolean"
+          ? coin[2]
+          : layout.arena[x][y] === 0;
       return {
         x: x,
         y: y,
-        collectable:
-          typeof coin.collectable === "boolean"
-            ? coin.collectable
-            : layout.arena[x][y] === 0
+        collectable: collectable
       };
     });
 
@@ -124,6 +127,7 @@
         human: !!agent.human,
         x: agent.start[0],
         y: agent.start[1],
+        focus: !!agent.focus,
         score: 0,
         kills: 0,
         suicides: 0,
@@ -421,6 +425,7 @@
 
     return {
       arena: state.arena,
+      field: state.arena,
       self: [agent.name, agent.score, agent.bombsLeft, [agent.x, agent.y]],
       others: others,
       bombs: state.bombs.map(function (bomb) {
@@ -433,7 +438,8 @@
         .map(function (coin) {
           return [coin.x, coin.y];
         }),
-      explosionMap: explosionMap
+      explosionMap: explosionMap,
+      explosion_map: explosionMap
     };
   }
 
@@ -925,9 +931,9 @@
       ctx.fill();
       ctx.restore();
 
-      if (agent.human) {
-        ctx.strokeStyle = "rgba(255, 210, 63, 0.55)";
-        ctx.lineWidth = 1;
+      if (agent.focus) {
+        ctx.strokeStyle = "rgba(255, 210, 63, 0.75)";
+        ctx.lineWidth = 1.5;
         ctx.strokeRect(ax + 1.5, ay + 1.5, TILE - 3, TILE - 3);
         ctx.fillStyle = "#ffd23f";
         ctx.beginPath();
@@ -1003,50 +1009,283 @@
           display: agent.display || agent.name,
           color: agent.color,
           start: [agent.start[0], agent.start[1]],
-          human: agent.name === recording.agent
+          human: false,
+          focus: agent.name === recording.agent
         };
       })
     };
   }
 
-  function layoutForPlay(recording) {
-    var humanSource = null;
-    var botSources = [];
-    recording.agents.forEach(function (agent) {
-      if (agent.name === recording.agent) humanSource = agent;
-      else botSources.push(agent);
-    });
-    if (!humanSource) humanSource = recording.agents[0];
-
+  function layoutForBoard(board, selected) {
+    var bots = [
+      { name: "rule_based_agent_0", display: "Rule bot 01", color: "green" },
+      { name: "rule_based_agent_1", display: "Rule bot 02", color: "yellow" },
+      { name: "rule_based_agent_2", display: "Rule bot 03", color: "pink" }
+    ];
     var agents = [
       {
-        name: "YOU",
-        display: "You",
-        color: humanSource.color || "blue",
-        start: [humanSource.start[0], humanSource.start[1]],
-        human: true
+        name: selected.name,
+        display: selected.display,
+        color: "blue",
+        start: board.starts[0].slice(),
+        human: false,
+        focus: true
       }
     ];
-    botSources.forEach(function (agent, index) {
+    bots.forEach(function (bot, index) {
       agents.push({
-        name: "rule_based_agent_" + index,
-        display: "Rule bot 0" + (index + 1),
-        color: agent.color,
-        start: [agent.start[0], agent.start[1]],
+        name: bot.name,
+        display: bot.display,
+        color: bot.color,
+        start: board.starts[index + 1].slice(),
         human: false
       });
     });
-
     return {
-      arena: recording.arena.map(function (row) {
+      arena: board.arena.map(function (row) {
         return row.slice();
       }),
-      coins: recording.coins.map(function (coin) {
-        return [coin[0], coin[1]];
+      coins: board.coins.map(function (coin) {
+        return [coin[0], coin[1], !!coin[2]];
       }),
       agents: agents
     };
   }
+
+  /* ----------------------------------------------------------
+     Tournament session: one selected agent vs three rule bots
+     ---------------------------------------------------------- */
+
+  function TournamentSession(options) {
+    this.canvas = options.canvas;
+    this.boards = options.boards || [];
+    this.selected = options.selected;
+    this.totalRounds = options.rounds || 5;
+    this.onUpdate = options.onUpdate || function () {};
+    this.onRound = options.onRound || function () {};
+    this.onEnd = options.onEnd || function () {};
+    this.onEvents = options.onEvents || function () {};
+    this.speed = options.speed || 2;
+    this.stepMs = 24;
+    this.renderer = new Renderer(this.canvas);
+    this.rng = makeRng(hashSeed("tournament-" + this.selected.key + "-0"));
+    this._acc = 0;
+    this._last = performance.now();
+    this._raf = null;
+    this._loop = this._loop.bind(this);
+    this.results = [];
+    this.roundIndex = 0;
+    this.finished = false;
+    this.beginRound();
+    this._raf = global.requestAnimationFrame(this._loop);
+  }
+
+  TournamentSession.prototype.beginRound = function () {
+    var board = this.boards[this.roundIndex % this.boards.length];
+    this.board = board;
+    this.rng = makeRng(
+      hashSeed("tournament-" + this.selected.key + "-" + board.seed + "-" + this.roundIndex)
+    );
+    this.state = createState(layoutForBoard(board, this.selected));
+    this.renderer.reset();
+    this.bots = {};
+    var self = this;
+    this.state.agents.forEach(function (agent) {
+      if (agent.name === self.selected.name) {
+        self.bots[agent.name] = self.makePolicy(agent.name);
+      } else {
+        self.bots[agent.name] = new RuleBot(
+          agent.name,
+          hashSeed(agent.name + "-" + board.seed + "-" + self.roundIndex)
+        );
+      }
+    });
+    this.roundEnded = false;
+    this.playing = true;
+    this._acc = 0;
+    this._last = performance.now();
+    this.onUpdate(this.state, this);
+  };
+
+  TournamentSession.prototype.makePolicy = function (name) {
+    var models = global.BOMB_MODELS;
+    var api = global.BombePolicy;
+    if (this.selected.key === "hope" && api && models) {
+      return new api.Policy(
+        "hope",
+        models.hope,
+        makeRng(hashSeed(name + "-hope-" + this.board.seed + "-" + this.roundIndex))
+      );
+    }
+    if (this.selected.key === "linear" && api && models) {
+      return new api.Policy(
+        "linear",
+        models.linear,
+        makeRng(hashSeed(name + "-linear-" + this.board.seed + "-" + this.roundIndex))
+      );
+    }
+    return new RuleBot(
+      name,
+      hashSeed(name + "-rule-" + this.board.seed + "-" + this.roundIndex)
+    );
+  };
+
+  TournamentSession.prototype.advance = function () {
+    if (this.roundEnded) return;
+    var state = this.state;
+    if (state.over) {
+      this.endRound();
+      return;
+    }
+
+    var active = activeAgents(state);
+    if (!active.length) {
+      this.endRound();
+      return;
+    }
+
+    var self = this;
+    var actions = {};
+    active.forEach(function (agent) {
+      var bot = self.bots[agent.name];
+      var action = bot ? bot.act(snapshotFor(state, agent)) : null;
+      actions[agent.name] = action || "WAIT";
+    });
+
+    var order = shuffle(
+      active.map(function (agent) {
+        return agent.name;
+      }),
+      this.rng
+    );
+    var events = stepWorld(state, order, actions);
+    this.onEvents(events, state, this);
+    this.onUpdate(state, this);
+
+    var focus = agentByName(state, this.selected.name);
+    if (state.over || (focus && focus.dead)) this.endRound();
+  };
+
+  TournamentSession.prototype.endRound = function () {
+    if (this.roundEnded) return;
+    this.roundEnded = true;
+    this.playing = false;
+
+    var focus = agentByName(this.state, this.selected.name);
+    var opponents = this.state.agents.filter(function (agent) {
+      return agent.name !== this.selected.name;
+    }, this);
+    var bestOpponent = opponents.reduce(function (best, agent) {
+      return Math.max(best, agent.score);
+    }, 0);
+    var result = {
+      round: this.roundIndex + 1,
+      seed: this.board.seed,
+      score: focus ? focus.score : 0,
+      coins: focus ? focus.coins : 0,
+      kills: focus ? focus.kills : 0,
+      suicides: focus ? focus.suicides : 0,
+      steps: this.state.step,
+      dead: focus ? focus.dead : true,
+      won: focus ? focus.score >= bestOpponent : false
+    };
+    this.results.push(result);
+    this.onRound(result, this.results, this);
+    this.onUpdate(this.state, this);
+
+    if (this.roundIndex + 1 >= this.totalRounds) {
+      this.finishTournament();
+      return;
+    }
+
+    var self = this;
+    global.setTimeout(function () {
+      if (self.finished) return;
+      self.roundIndex += 1;
+      self.beginRound();
+    }, 850);
+  };
+
+  TournamentSession.prototype.summary = function () {
+    var results = this.results;
+    var count = results.length || 1;
+    function mean(key) {
+      return (
+        results.reduce(function (total, result) {
+          return total + result[key];
+        }, 0) / count
+      );
+    }
+    return {
+      rounds: results.length,
+      results: results,
+      meanScore: mean("score"),
+      meanCoins: mean("coins"),
+      meanKills: mean("kills"),
+      meanSuicides: mean("suicides"),
+      wins: results.filter(function (result) {
+        return result.won;
+      }).length
+    };
+  };
+
+  TournamentSession.prototype.finishTournament = function () {
+    if (this.finished) return;
+    this.finished = true;
+    this.playing = false;
+    this.onUpdate(this.state, this);
+    this.onEnd(this.summary(), this);
+  };
+
+  TournamentSession.prototype.pause = function () {
+    this.playing = false;
+    this.onUpdate(this.state, this);
+  };
+
+  TournamentSession.prototype.resume = function () {
+    if (this.finished) return;
+    this.playing = true;
+    this._acc = 0;
+    this._last = performance.now();
+    this.onUpdate(this.state, this);
+  };
+
+  TournamentSession.prototype.setSpeed = function (speed) {
+    this.speed = speed === 1 ? 1 : speed === 4 ? 4 : 2;
+  };
+
+  TournamentSession.prototype.stepDuration = function () {
+    return this.stepMs / this.speed;
+  };
+
+  TournamentSession.prototype._loop = function (now) {
+    var dt = Math.min(now - this._last, 160);
+    this._last = now;
+    if (this.playing) {
+      this._acc += dt;
+      var interval = this.stepDuration();
+      var guard = 0;
+      while (
+        this._acc >= interval &&
+        this.playing &&
+        !this.roundEnded &&
+        guard < 4
+      ) {
+        this._acc -= interval;
+        guard += 1;
+        this.advance();
+      }
+    }
+    this.renderer.draw(this.state, now);
+    this._raf = global.requestAnimationFrame(this._loop);
+  };
+
+  TournamentSession.prototype.destroy = function () {
+    this.finished = true;
+    if (this._raf) global.cancelAnimationFrame(this._raf);
+    this._raf = null;
+    if (this.renderer.observer) this.renderer.observer.disconnect();
+  };
 
   /* ----------------------------------------------------------
      Sessions
@@ -1055,18 +1294,13 @@
   function ArenaSession(options) {
     this.canvas = options.canvas;
     this.recording = options.recording;
-    this.playLayout = options.playLayout;
-    this.mode = options.mode === "watch" ? "watch" : "play";
     this.onUpdate = options.onUpdate || function () {};
     this.onEnd = options.onEnd || function () {};
     this.onEvents = options.onEvents || function () {};
     this.speed = 1;
-    this.stepMs = this.mode === "watch" ? 105 : 240;
+    this.stepMs = 105;
     this.renderer = new Renderer(this.canvas);
-    this.rng = makeRng(hashSeed("bomberle-play-" + Date.now()));
-    this.heldDirection = null;
-    this.bombQueued = false;
-    this.armed = false;
+    this.rng = makeRng(hashSeed("bomberle-replay-" + Date.now()));
     this._acc = 0;
     this._last = performance.now();
     this._raf = null;
@@ -1075,17 +1309,8 @@
     this._raf = global.requestAnimationFrame(this._loop);
   }
 
-  ArenaSession.prototype.setMode = function (mode) {
-    this.mode = mode === "watch" ? "watch" : "play";
-    this.stepMs = this.mode === "watch" ? 105 : 240;
-    this.reset();
-  };
-
   ArenaSession.prototype.reset = function () {
-    var layout =
-      this.mode === "watch"
-        ? layoutFromRecording(this.recording)
-        : this.playLayout || layoutForPlay(this.recording);
+    var layout = layoutFromRecording(this.recording);
     this.state = createState(layout);
     this.renderer.reset();
     this.bots = new Map();
@@ -1102,8 +1327,6 @@
     this.ended = false;
     this._acc = 0;
     this._last = performance.now();
-    this.heldDirection = null;
-    this.bombQueued = false;
     this.onUpdate(this.state, this);
   };
 
@@ -1145,72 +1368,8 @@
     this.speed = speed === 2 ? 2 : 1;
   };
 
-  ArenaSession.prototype.setDirection = function (direction) {
-    this.heldDirection = direction;
-    this.armed = true;
-  };
-
-  ArenaSession.prototype.clearDirection = function (direction) {
-    if (this.heldDirection === direction) this.heldDirection = null;
-  };
-
-  ArenaSession.prototype.queueBomb = function () {
-    this.bombQueued = true;
-    this.armed = true;
-  };
-
-  ArenaSession.prototype.nextHumanAction = function () {
-    if (this.bombQueued) {
-      this.bombQueued = false;
-      return "BOMB";
-    }
-    return this.heldDirection || "WAIT";
-  };
-
   ArenaSession.prototype.advance = function () {
-    if (this.mode === "play") this.advancePlay();
-    else this.advanceWatch();
-  };
-
-  ArenaSession.prototype.advancePlay = function () {
-    var state = this.state;
-    var active = activeAgents(state);
-    var human = state.agents.filter(function (agent) {
-      return agent.human;
-    })[0];
-
-    if (!active.length || (human && human.dead)) {
-      this.finish();
-      return;
-    }
-
-    var self = this;
-    var actions = {};
-    active.forEach(function (agent) {
-      if (agent.human) {
-        actions[agent.name] = self.nextHumanAction();
-      } else {
-        var bot = self.bots.get(agent.name);
-        actions[agent.name] = bot
-          ? bot.act(snapshotFor(state, agent))
-          : "WAIT";
-      }
-    });
-
-    var order = shuffle(
-      active.map(function (agent) {
-        return agent.name;
-      }),
-      this.rng
-    );
-    var events = stepWorld(state, order, actions);
-    this.onEvents(events, state);
-
-    if (state.over || (human && human.dead)) {
-      this.finish();
-      return;
-    }
-    this.onUpdate(state, this);
+    this.advanceWatch();
   };
 
   ArenaSession.prototype.advanceWatch = function () {
@@ -1261,7 +1420,7 @@
   };
 
   ArenaSession.prototype.stepDuration = function () {
-    return this.stepMs / (this.mode === "watch" ? this.speed : 1);
+    return this.stepMs / this.speed;
   };
 
   ArenaSession.prototype._loop = function (now) {
@@ -1291,8 +1450,10 @@
     loadAssets: loadAssets,
     createState: createState,
     ArenaSession: ArenaSession,
+    TournamentSession: TournamentSession,
+    Renderer: Renderer,
     layoutFromRecording: layoutFromRecording,
-    layoutForPlay: layoutForPlay,
+    layoutForBoard: layoutForBoard,
     activeAgents: activeAgents,
     actionOrder: ACTION_ORDER.slice(),
     MAX_STEPS: MAX_STEPS,

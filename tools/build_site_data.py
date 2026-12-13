@@ -4,11 +4,16 @@ Usage (from the repository root):
 
     python tools/build_site_data.py
 
-The script reads the recorded round, the experiment summaries and the
-evaluation cards, then writes:
+The script reads the submitted HOPE model, the linear baseline, a real
+recorded HOPE round and the final report figures, then writes:
 
-    docs/assets/data/replay.json   a real 400-step candidate-agent round
-    docs/assets/data/stats.js      the scorecard and the experiment ladder
+    docs/assets/data/replay.json   a real 400-step HOPE round (seed 19)
+    docs/assets/data/replay.js     the same round as a JS bundle
+    docs/assets/data/models.js     HOPE and linear weights for the browser
+    docs/assets/data/models.json   the same weights, for tests
+    docs/assets/data/boards.js     ten real classic boards for the tournament
+    docs/assets/data/boards.json   the same boards, for tests
+    docs/assets/data/stats.js      the final report card and experiment bars
     docs/assets/data/source.js     the code-viewer bundle
     docs/assets/files/bomberman-rl-source.zip
 
@@ -24,6 +29,8 @@ import pickle
 import zipfile
 from collections import OrderedDict
 
+import numpy as np
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
 DATA = os.path.join(DOCS, "assets", "data")
@@ -31,116 +38,241 @@ FILES = os.path.join(DOCS, "assets", "files")
 os.makedirs(DATA, exist_ok=True)
 os.makedirs(FILES, exist_ok=True)
 
-REPLAY = os.path.join(ROOT, "replays", "candidate", "seed_19.pt")
-REPLAY_STATS = os.path.join(ROOT, "results", "candidate", "seed_19.json")
+REPLAY = os.path.join(ROOT, "replays", "hope", "seed_19.pt")
+REPLAY_STATS = os.path.join(ROOT, "results", "hope", "seed_19.json")
+
+HOPE_MODEL = os.path.join(ROOT, "agent_code", "HOPE", "model_umut_dueling_s0.bin")
+LINEAR_MODEL = os.path.join(ROOT, "agent_code", "umut_linear_agent", "model_umut_linear.bin")
 
 COLORS = ["blue", "green", "yellow", "pink"]
 DISPLAY = {
-    "irmak_umut": "DQN candidate",
+    "HOPE": "HOPE",
     "rule_based_agent_0": "Rule bot 01",
     "rule_based_agent_1": "Rule bot 02",
     "rule_based_agent_2": "Rule bot 03",
 }
 
-# Final-card evaluations: classic, three rule-based opponents, 100 rounds x 10 seeds.
-CARD_FILES = OrderedDict(
-    [
-        (
-            "rule",
-            "runs/eval/20260924-154410_RUEHL_BASED_AGENT_EK-2/result.json",
+# Final report Table 8. Every agent: classic, three rule_based opponents,
+# 100 rounds on each of ten boards, exploration off.
+SCORECARD = [
+    {
+        "key": "linear",
+        "name": "umut_linear_agent",
+        "display": "Linear Q",
+        "role": "Highest raw score",
+        "sprite": "green",
+        "kind": "linear",
+        "params": 150,
+        "sizeKB": 1,
+        "actMs": 0.42,
+        "score": 4.995,
+        "ci": 0.121,
+        "margin": 1.765,
+        "coins": 2.680,
+        "kills": 0.463,
+        "suicide": 0.411,
+        "note": (
+            "150 parameters, pure NumPy. The best raw score in the final card, "
+            "built on aggressive short-term combat and a carefully tuned reward table."
         ),
-        (
-            "dueling",
-            "runs/eval/20260924-154002_dueling_final_agent_EK-2/result.json",
+    },
+    {
+        "key": "hope",
+        "name": "HOPE",
+        "display": "HOPE",
+        "role": "Submitted agent",
+        "sprite": "blue",
+        "kind": "duelling DQN",
+        "params": 6055,
+        "sizeKB": 26,
+        "actMs": 1.34,
+        "score": 4.831,
+        "ci": 0.342,
+        "margin": 1.400,
+        "coins": 2.746,
+        "kills": 0.417,
+        "suicide": 0.290,
+        "note": (
+            "Duelling Double DQN, 64 × 32 streams, 25 hand-built features. "
+            "Submitted for the behaviour: one-third fewer suicides, more coins, "
+            "better spatial control. Score is statistically tied with Linear Q."
         ),
-        (
-            "irmak",
-            "runs/eval/20260903-141334_irmak_umut_EK-2/result.json",
+    },
+    {
+        "key": "pytorch",
+        "name": "irmak_umut",
+        "display": "Duelling DQN (PyTorch)",
+        "role": "The deep-network sibling",
+        "sprite": "yellow",
+        "kind": "duelling DQN",
+        "params": None,
+        "sizeKB": None,
+        "actMs": 3.60,
+        "score": 4.246,
+        "ci": 0.268,
+        "margin": 0.886,
+        "coins": 2.446,
+        "kills": 0.360,
+        "suicide": 0.297,
+        "note": (
+            "256 × 256 PyTorch duelling Double DQN on opponent-aware v0c "
+            "features (34 values) with eight-way symmetry. Strong, but behind "
+            "both NumPy agents on the final card."
         ),
-        (
-            "qlearned",
-            "runs/eval/20260901-111855_Qlearned_agent_EK-2/result.json",
-        ),
-    ]
-)
-
-AGENT_META = {
-    "rule": {
+    },
+    {
+        "key": "rule",
         "name": "rule_based_agent",
         "display": "Rule-based",
-        "role": "The baseline",
-        "sprite": "green",
-        "note": "BFS to the nearest coin or crate, bomb at dead ends, run from the blast. Still the one to beat.",
-        "kind": "search",
-    },
-    "dueling": {
-        "name": "dueling_final_agent",
-        "display": "Dueling DQN",
-        "role": "The duelist",
-        "sprite": "yellow",
-        "note": "NumPy dueling double DQN, 64x32, v1 handcrafted features. Best learned score on the final card.",
-        "kind": "dqn",
-    },
-    "irmak": {
-        "name": "irmak_umut",
-        "display": "DQN candidate",
-        "role": "The candidate",
-        "sprite": "blue",
-        "note": "256x256 double + dueling DQN, opponent-aware v0c planes and D4 symmetry. 3.6 ms per action.",
-        "kind": "dqn",
-    },
-    "qlearned": {
-        "name": "Qlearned_agent",
-        "display": "Q-learned",
-        "role": "The rival",
+        "role": "The frozen reference",
         "sprite": "pink",
-        "note": "The low-capacity contrast: a learned policy without the deep network's representational budget.",
-        "kind": "tabular",
+        "kind": "search",
+        "params": 0,
+        "sizeKB": 0,
+        "actMs": 20.2,
+        "score": 3.317,
+        "ci": 0.247,
+        "margin": None,
+        "coins": 2.247,
+        "kills": 0.214,
+        "suicide": 0.528,
+        "note": (
+            "BFS to the nearest coin or crate, bomb at dead ends, run from the "
+            "blast. Frozen before training began; every learned agent passed it."
+        ),
     },
-}
+]
 
-# EK-2 experiment ladder, e15-e19. Labels are editorial, numbers are read from disk.
-EXPERIMENT_LABELS = {
-    "e15a_curric_opp": "Opponent curriculum",
-    "e15b_direct_opp": "Direct opponents",
-    "e15c_solo_control": "Solo control",
-    "e16a_v0b_base": "v0b base",
-    "e16b_v0c_opp": "v0c opponent-aware",
-    "e17a_r04_control": "r04 control",
-    "e17b_objective": "r07 objective",
-    "e17c_sparse": "Sparse reward",
-    "e18a_fixed3_control": "Fixed 3-bot lobby",
-    "e18b_mixed_opp": "Mixed opponent pool",
-    "e19a_rb_only": "Rule-bot only",
-    "e19b_types": "Three opponent types",
-    "e19c_league": "League / self-play",
-}
-
-EXPERIMENT_NOTES = {
-    "e15a_curric_opp": "Curriculum against opponents",
-    "e15b_direct_opp": "Straight into the opponent pool",
-    "e15c_solo_control": "Solo control, no opponents",
-    "e16a_v0b_base": "Base feature set",
-    "e16b_v0c_opp": "Opponent-aware features",
-    "e17a_r04_control": "Combat-focused reward",
-    "e17b_objective": "Reward aligned to the real score",
-    "e17c_sparse": "Sparse reward only",
-    "e18a_fixed3_control": "One fixed rule-bot lobby",
-    "e18b_mixed_opp": "Mixed opponent types",
-    "e19a_rb_only": "Trained only against rule bots",
-    "e19b_types": "Three opponent types at once",
-    "e19c_league": "League with saved policies",
-}
+# The report's ablations, flattened for the chart renderer. Each bar is a
+# measured evaluation, not an interpolated value.
+EXPERIMENTS = [
+    {
+        "id": "r04_ratio",
+        "group": "REWARD",
+        "label": "r04 ratio (control)",
+        "note": "Combat-shaped reward, PyTorch agent",
+        "score": 2.113,
+        "ci": 0.189,
+        "coins": 1.49,
+        "suicide": 0.330,
+        "highlight": False,
+    },
+    {
+        "id": "r07_objective",
+        "group": "REWARD",
+        "label": "r07 objective",
+        "note": "Reward aligned to the real score",
+        "score": 3.979,
+        "ci": 0.377,
+        "coins": 2.42,
+        "suicide": 0.199,
+        "highlight": True,
+    },
+    {
+        "id": "r08_sparse",
+        "group": "REWARD",
+        "label": "r08 sparse",
+        "note": "No shaping at all",
+        "score": 1.923,
+        "ci": 0.985,
+        "coins": 1.70,
+        "suicide": 0.181,
+        "highlight": False,
+    },
+    {
+        "id": "duel_wide",
+        "group": "DUELLING",
+        "label": "64 / 64 streams",
+        "note": "Symmetric wide duelling streams",
+        "score": 3.531,
+        "ci": 0.174,
+        "coins": 1.90,
+        "suicide": 0.536,
+        "highlight": False,
+    },
+    {
+        "id": "duel_bottle",
+        "group": "DUELLING",
+        "label": "32 / 32 bottleneck",
+        "note": "Narrow streams, lower learning rate",
+        "score": 4.222,
+        "ci": 0.209,
+        "coins": 2.35,
+        "suicide": 0.396,
+        "highlight": False,
+    },
+    {
+        "id": "r09_shaped",
+        "group": "DUELLING",
+        "label": "r09 shaped",
+        "note": "Four-stage curriculum control",
+        "score": 4.753,
+        "ci": 0.249,
+        "coins": 3.06,
+        "suicide": 0.406,
+        "highlight": False,
+    },
+    {
+        "id": "r10_combat",
+        "group": "DUELLING",
+        "label": "r10 combat",
+        "note": "HOPE's final reward table",
+        "score": 4.831,
+        "ci": 0.342,
+        "coins": 2.75,
+        "suicide": 0.290,
+        "highlight": True,
+    },
+    {
+        "id": "linear_q",
+        "group": "FINAL",
+        "label": "Linear Q",
+        "note": "150 parameters",
+        "score": 4.995,
+        "ci": 0.121,
+        "coins": 2.680,
+        "suicide": 0.411,
+        "highlight": True,
+    },
+    {
+        "id": "hope",
+        "group": "FINAL",
+        "label": "HOPE",
+        "note": "6,055 parameters, submitted",
+        "score": 4.831,
+        "ci": 0.342,
+        "coins": 2.746,
+        "suicide": 0.290,
+        "highlight": True,
+    },
+    {
+        "id": "pytorch",
+        "group": "FINAL",
+        "label": "PyTorch DQN",
+        "note": "256 × 256 duelling",
+        "score": 4.246,
+        "ci": 0.268,
+        "coins": 2.446,
+        "suicide": 0.297,
+        "highlight": False,
+    },
+    {
+        "id": "rule_based",
+        "group": "FINAL",
+        "label": "rule_based",
+        "note": "Frozen reference",
+        "score": 3.317,
+        "ci": 0.247,
+        "coins": 2.247,
+        "suicide": 0.528,
+        "highlight": False,
+    },
+]
 
 
 def load_json(path: str):
     with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
         return json.load(handle)
-
-
-def mean(agg: dict, key: str) -> float:
-    value = agg.get(key, {}).get("mean")
-    return round(float(value), 4) if isinstance(value, (int, float)) else 0.0
 
 
 def build_replay() -> None:
@@ -168,7 +300,8 @@ def build_replay() -> None:
 
     payload = {
         "seed": 19,
-        "agent": "irmak_umut",
+        "agent": "HOPE",
+        "agentDisplay": "HOPE",
         "scenario": "classic",
         "steps": int(replay["n_steps"]),
         "arena": [[int(cell) for cell in row] for row in replay["arena"]],
@@ -194,73 +327,91 @@ def build_replay() -> None:
         },
     }
 
-    out = os.path.join(DATA, "replay.json")
-    with open(out, "w", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
-    print(f"replay.json  {os.path.getsize(out):,} B, {payload['steps']} steps")
+    write_json(os.path.join(DATA, "replay.json"), payload)
+    write_js(os.path.join(DATA, "replay.js"), "window.BOMB_REPLAY", payload)
+    print(f"replay       {payload['steps']} steps, HOPE score {payload['finalScores']['HOPE']}")
 
-    out_js = os.path.join(DATA, "replay.js")
-    with open(out_js, "w", encoding="utf-8") as handle:
-        handle.write("window.BOMB_REPLAY = ")
-        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
-        handle.write(";\n")
-    print(f"replay.js    {os.path.getsize(out_js):,} B")
+
+def _tensor_list(array: np.ndarray) -> list:
+    """Round to eight decimals: keeps the browser forward pass within 2e-6."""
+    rounded = np.round(np.asarray(array, dtype=np.float64), 8)
+    return rounded.tolist()
+
+
+def build_models() -> None:
+    hope = np.load(HOPE_MODEL)
+    linear = np.load(LINEAR_MODEL)
+    payload = {
+        "hope": {
+            "params": [_tensor_list(hope[f"p_{i}"]) for i in range(10)],
+        },
+        "linear": {
+            "W": _tensor_list(linear["W"]),
+        },
+    }
+    write_json(os.path.join(DATA, "models.json"), payload)
+    write_js(os.path.join(DATA, "models.js"), "window.BOMB_MODELS", payload)
+    print(
+        "models       HOPE 25-64-32-6, linear 6x25, "
+        f"{os.path.getsize(os.path.join(DATA, 'models.js')):,} B"
+    )
+
+
+def make_boards(seeds) -> list:
+    """Reproduce environment.BombeRLeWorld.build_arena for the classic scenario."""
+    cols = rows = 17
+    boards = []
+    start_positions = [(1, 1), (1, rows - 2), (cols - 2, 1), (cols - 2, rows - 2)]
+    for seed in seeds:
+        rng = np.random.default_rng(seed)
+        arena = np.zeros((cols, rows), dtype=int)
+        arena[rng.random((cols, rows)) < 0.75] = 1
+        arena[:1, :] = -1
+        arena[-1:, :] = -1
+        arena[:, :1] = -1
+        arena[:, -1:] = -1
+        for x in range(cols):
+            for y in range(rows):
+                if (x + 1) * (y + 1) % 2 == 1:
+                    arena[x, y] = -1
+        for (x, y) in start_positions:
+            for (xx, yy) in [(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]:
+                if arena[xx, yy] == 1:
+                    arena[xx, yy] = 0
+
+        all_positions = np.stack(
+            np.meshgrid(np.arange(cols), np.arange(rows), indexing="ij"), -1
+        )
+        crate_positions = rng.permutation(all_positions[arena == 1])
+        free_positions = rng.permutation(all_positions[arena == 0])
+        coin_positions = np.concatenate([crate_positions, free_positions], 0)[:9]
+        coins = [
+            [int(x), int(y), bool(arena[x, y] == 0)] for x, y in coin_positions
+        ]
+        starts = [
+            [int(x), int(y)] for x, y in rng.permutation(start_positions)
+        ]
+        boards.append(
+            {
+                "seed": int(seed),
+                "arena": [[int(cell) for cell in row] for row in arena],
+                "coins": coins,
+                "starts": starts,
+            }
+        )
+    return boards
+
+
+def build_boards() -> None:
+    # Evaluation boards that no learned agent was selected on. The report used
+    # ten boards; these are ten more generated by the same classic recipe.
+    boards = make_boards(range(100, 110))
+    write_json(os.path.join(DATA, "boards.json"), boards)
+    write_js(os.path.join(DATA, "boards.js"), "window.BOMB_BOARDS", boards)
+    print(f"boards       {len(boards)} classic boards (seeds 100-109)")
 
 
 def build_stats() -> None:
-    scorecard = []
-    for key, path in CARD_FILES.items():
-        result = load_json(path)
-        agg = result["aggregate"]
-        meta = AGENT_META[key]
-        scorecard.append(
-            {
-                "key": key,
-                **meta,
-                "score": mean(agg, "score_per_round"),
-                "margin": mean(agg, "score_margin"),
-                "win": mean(agg, "win_rate"),
-                "coins": mean(agg, "coins_per_round"),
-                "kills": mean(agg, "kills_per_round"),
-                "suicide": mean(agg, "suicide_rate"),
-                "survival": mean(agg, "survival_steps"),
-                "invalid": mean(agg, "invalid_action_rate"),
-                "actMs": mean(agg, "mean_act_time_ms"),
-                "rounds": result.get("n_rounds"),
-                "seeds": len(result.get("seeds", [])),
-            }
-        )
-
-    runs = []
-    seen_configs = set()
-    for experiment, filename in (
-        ("e15", "e15.json"),
-        ("e16", "e16.json"),
-        ("e17", "e17.json"),
-        ("e18", "e18R.json"),
-        ("e19", "e19.json"),
-    ):
-        summary = load_json(f"runs/summaries/{filename}")
-        for config in summary["configs"]:
-            name = config["config"]
-            if name not in EXPERIMENT_LABELS or name in seen_configs:
-                continue
-            seen_configs.add(name)
-            agg = config["aggregate"]
-            runs.append(
-                {
-                    "id": name,
-                    "group": experiment.upper(),
-                    "label": EXPERIMENT_LABELS[name],
-                    "note": EXPERIMENT_NOTES[name],
-                    "score": mean(agg, "score_per_round"),
-                    "sem": round(float(agg["score_per_round"]["sem"]), 4),
-                    "coins": mean(agg, "coins_per_round"),
-                    "suicide": mean(agg, "suicide_rate"),
-                    "highlight": name in ("e17b_objective", "e19b_types"),
-                }
-            )
-
     payload = {
         "card": {
             "scenario": "classic",
@@ -269,34 +420,47 @@ def build_stats() -> None:
             "seeds": 10,
             "stepBudget": 400,
         },
-        "scorecard": scorecard,
-        "experiments": runs,
-        "zoo": [
-            {"name": "coin_collector_agent", "role": "coins only"},
-            {"name": "peaceful_agent", "role": "never bombs"},
-            {"name": "random_agent", "role": "uniform actions"},
-            {"name": "umut_linear_agent", "role": "3.32 mean"},
-            {"name": "umut_nonlinear_agent", "role": "3.67 mean"},
-            {"name": "umut_dueling_agent", "role": "4.13 mean"},
+        "scorecard": SCORECARD,
+        "experiments": EXPERIMENTS,
+        "protocol": [
+            "100 rounds on each of ten boards",
+            "three rule_based opponents",
+            "exploration off",
+            "boards not used to select any model",
         ],
     }
+    write_js(os.path.join(DATA, "stats.js"), "window.BOMB_STATS", payload)
+    print(f"stats        {len(SCORECARD)} agents, {len(EXPERIMENTS)} measured bars")
 
-    out = os.path.join(DATA, "stats.js")
-    with open(out, "w", encoding="utf-8") as handle:
-        handle.write("window.BOMB_STATS = ")
+
+def write_json(path: str, payload) -> None:
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+    print(f"{os.path.basename(path):<13}{os.path.getsize(path):,} B")
+
+
+def write_js(path: str, name: str, payload) -> None:
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(name + " = ")
         json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
         handle.write(";\n")
-    print(f"stats.js     {os.path.getsize(out):,} B")
+    print(f"{os.path.basename(path):<13}{os.path.getsize(path):,} B")
 
 
 SOURCE_FILES = OrderedDict(
     [
+        ("HOPE/callbacks.py", "agent_code/HOPE/callbacks.py"),
+        ("HOPE/train.py", "agent_code/HOPE/train.py"),
+        ("HOPE/config.yaml", "agent_code/HOPE/config.yaml"),
+        ("umut_linear_agent/callbacks.py", "agent_code/umut_linear_agent/callbacks.py"),
         ("rule_based_agent/callbacks.py", "agent_code/rule_based_agent/callbacks.py"),
-        ("irmak_umut/callbacks.py", "agent_code/irmak_umut/callbacks.py"),
         ("bbrl/features.py", "bbrl/features.py"),
+        ("bbrl/gamelogic.py", "bbrl/gamelogic.py"),
         ("bbrl/rewards.py", "bbrl/rewards.py"),
-        ("bbrl/models/dqn.py", "bbrl/models/dqn.py"),
+        ("bbrl/models/umut_dueling_q.py", "bbrl/models/umut_dueling_q.py"),
+        ("bbrl/models/umut_linear_q.py", "bbrl/models/umut_linear_q.py"),
         ("settings.py", "settings.py"),
+        ("environment.py", "environment.py"),
     ]
 )
 
@@ -307,12 +471,8 @@ def build_source() -> None:
         with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
             bundle[label] = handle.read()
 
-    out = os.path.join(DATA, "source.js")
-    with open(out, "w", encoding="utf-8") as handle:
-        handle.write("window.BOMB_SOURCE = ")
-        json.dump(bundle, handle, ensure_ascii=False, separators=(",", ":"))
-        handle.write(";\n")
-    print(f"source.js    {os.path.getsize(out):,} B, {len(bundle)} files")
+    write_js(os.path.join(DATA, "source.js"), "window.BOMB_SOURCE", bundle)
+    print(f"source       {len(bundle)} files")
 
     include = [
         "main.py",
@@ -339,26 +499,31 @@ def build_source() -> None:
         if filename.endswith(".yaml")
     ]
     include += [
-        "agent_code/irmak_umut/callbacks.py",
-        "agent_code/irmak_umut/config.yaml",
-        "agent_code/irmak_umut/train.py",
-        "agent_code/irmak_umut/model_e19b_types_s2.bin",
+        "agent_code/HOPE/callbacks.py",
+        "agent_code/HOPE/config.yaml",
+        "agent_code/HOPE/train.py",
+        "agent_code/HOPE/model_umut_dueling_s0.bin",
+        "agent_code/umut_linear_agent/callbacks.py",
+        "agent_code/umut_linear_agent/model_umut_linear.bin",
+        "agent_code/rule_based_agent/callbacks.py",
         "docs/GAME_MECHANICS.md",
         "docs/INTERFACE.md",
-        "docs/STATUS.md",
-        "docs/EXPERIMENTS.md",
     ]
 
     zip_path = os.path.join(FILES, "bomberman-rl-source.zip")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        written = 0
         for path in include:
             absolute = os.path.join(ROOT, path)
             if os.path.isfile(absolute):
                 archive.write(absolute, path)
-    print(f"source zip   {os.path.getsize(zip_path):,} B, {len(include)} entries")
+                written += 1
+    print(f"source zip   {os.path.getsize(zip_path):,} B, {written} files")
 
 
 if __name__ == "__main__":
     build_replay()
+    build_models()
+    build_boards()
     build_stats()
     build_source()

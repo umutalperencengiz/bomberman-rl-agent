@@ -1,6 +1,9 @@
 /* ============================================================
    BombeRLe — page controller
-   Renders the generated data, wires the arena and the replay.
+   Renders the report card, wires the agent tournament, the
+   recorded round, the source viewer and the sound.
+   There is no human-play mode: visitors choose an agent and
+   the tournament runs the real policies.
    ============================================================ */
 
 (function () {
@@ -11,6 +14,7 @@
   var stats = window.BOMB_STATS || null;
   var sourceBundle = window.BOMB_SOURCE || null;
   var replayData = window.BOMB_REPLAY || null;
+  var boards = window.BOMB_BOARDS || null;
   var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function $(selector, scope) {
@@ -107,12 +111,11 @@
   }
 
   /* ----------------------------------------------------------
-     Scorecard
+     Final report card
      ---------------------------------------------------------- */
 
   function renderRoster() {
     var host = $("[data-roster]");
-    var zooHost = $("[data-zoo]");
     if (!host) return;
 
     if (!stats || !stats.scorecard || !stats.scorecard.length) {
@@ -128,12 +131,28 @@
     host.innerHTML = sorted
       .map(function (agent, index) {
         var cardClass = "agent-card";
-        if (agent.key === "irmak") cardClass += " is-candidate";
+        if (agent.key === "hope") cardClass += " is-candidate";
         if (agent.key === "rule") cardClass += " is-baseline";
         var scoreWidth = clamp((agent.score / 5.5) * 100, 0, 100);
         var coinWidth = clamp((agent.coins / 3.5) * 100, 0, 100);
-        var suicideWidth = clamp((agent.suicide / 0.5) * 100, 0, 100);
-        var survivalWidth = clamp((agent.survival / 400) * 100, 0, 100);
+        var killWidth = clamp((agent.kills / 0.6) * 100, 0, 100);
+        var suicideWidth = clamp((agent.suicide / 0.6) * 100, 0, 100);
+        var margin =
+          agent.margin === null || agent.margin === undefined
+            ? "—"
+            : "+" + agent.margin.toFixed(3);
+        var params =
+          agent.params === 0
+            ? "search"
+            : agent.params
+            ? agent.params.toLocaleString()
+            : "—";
+        var size =
+          agent.sizeKB === 0
+            ? "—"
+            : agent.sizeKB
+            ? agent.sizeKB + " KB"
+            : "—";
 
         return (
           '<article class="' +
@@ -161,7 +180,9 @@
           "</div>" +
           '<p class="agent-score"><strong>' +
           agent.score.toFixed(3) +
-          "</strong><span>mean score / round</span></p>" +
+          "</strong><span>mean score / round<br>± " +
+          agent.ci.toFixed(3) +
+          " 95% CI</span></p>" +
           '<p class="agent-note">' +
           esc(agent.note) +
           "</p>" +
@@ -169,58 +190,42 @@
           '<div class="metric"><span>Score</span><i style="--w:' +
           scoreWidth.toFixed(1) +
           '%;--bar:var(--teal)"></i><b>' +
-          agent.score.toFixed(2) +
+          agent.score.toFixed(3) +
           "</b></div>" +
           '<div class="metric"><span>Coins</span><i style="--w:' +
           coinWidth.toFixed(1) +
           '%;--bar:var(--teal)"></i><b>' +
           agent.coins.toFixed(2) +
           "</b></div>" +
-          '<div class="metric"><span>Suicide</span><i style="--w:' +
+          '<div class="metric"><span>Kills</span><i style="--w:' +
+          killWidth.toFixed(1) +
+          '%;--bar:var(--teal)"></i><b>' +
+          agent.kills.toFixed(2) +
+          "</b></div>" +
+          '<div class="metric metric-danger"><span>Suicide</span><i style="--w:' +
           suicideWidth.toFixed(1) +
           '%;--bar:#ff8a82"></i><b>' +
           (agent.suicide * 100).toFixed(1) +
           "%</b></div>" +
-          '<div class="metric"><span>Survival</span><i style="--w:' +
-          survivalWidth.toFixed(1) +
-          '%;--bar:var(--teal)"></i><b>' +
-          Math.round(agent.survival) +
-          "</b></div>" +
           "</div>" +
           '<dl class="agent-stats">' +
-          "<div><dt>Eliminations</dt><dd>" +
-          agent.kills.toFixed(2) +
+          "<div><dt>Margin</dt><dd>" +
+          margin +
           "</dd></div>" +
-          "<div><dt>Invalid acts</dt><dd>" +
-          (agent.invalid * 100).toFixed(1) +
-          "%</dd></div>" +
+          "<div><dt>Parameters</dt><dd>" +
+          params +
+          "</dd></div>" +
+          "<div><dt>Model size</dt><dd>" +
+          size +
+          "</dd></div>" +
           "<div><dt>Action time</dt><dd>" +
-          agent.actMs.toFixed(1) +
+          Number(agent.actMs).toFixed(2) +
           " ms</dd></div>" +
-          "<div><dt>Rounds · seeds</dt><dd>" +
-          agent.rounds +
-          " · " +
-          agent.seeds +
-          "</dd></div>" +
           "</dl>" +
           "</article>"
         );
       })
       .join("");
-
-    if (zooHost && stats.zoo) {
-      zooHost.innerHTML = stats.zoo
-        .map(function (item) {
-          return (
-            "<span>" +
-            esc(item.name) +
-            "<em>" +
-            esc(item.role) +
-            "</em></span>"
-          );
-        })
-        .join("");
-    }
   }
 
   /* ----------------------------------------------------------
@@ -259,11 +264,11 @@
         '" role="img" aria-labelledby="chart-title chart-desc">'
     );
     parts.push(
-      '<title id="chart-title">EK-2 score per configuration</title>'
+      '<title id="chart-title">Measured score per configuration</title>'
     );
     parts.push(
-      '<desc id="chart-desc">Thirteen EK-2 configurations from E15 to E19. ' +
-        "Bars show mean score per round; whiskers show standard error of the mean.</desc>"
+      '<desc id="chart-desc">Eleven measured evaluations from the final report. ' +
+        "Bars show mean score per round; whiskers show the 95% confidence interval over the ten boards.</desc>"
     );
 
     var groups = [];
@@ -340,8 +345,8 @@
       var width = Math.min(30, band * 0.52);
       var height = Math.max(1.5, (item.score / maxY) * plotH);
       var y = baseY - height;
-      var top = yFor(item.score + item.sem);
-      var bottom = yFor(Math.max(0, item.score - item.sem));
+      var top = yFor(item.score + item.ci);
+      var bottom = yFor(Math.max(0, item.score - item.ci));
       var highlight = item.highlight ? " is-highlight" : "";
 
       parts.push(
@@ -357,8 +362,8 @@
           "<title>" +
           esc(item.group + " · " + item.label + " — " + item.score.toFixed(3)) +
           " ± " +
-          item.sem.toFixed(3) +
-          " (SEM). Coins " +
+          item.ci.toFixed(3) +
+          " (95% CI). Coins " +
           item.coins.toFixed(2) +
           ", suicide rate " +
           (item.suicide * 100).toFixed(1) +
@@ -418,7 +423,7 @@
           '" y="' +
           (Math.min(top, y) - 6).toFixed(1) +
           '" text-anchor="middle">' +
-          item.score.toFixed(2) +
+          item.score.toFixed(3) +
           "</text>"
       );
       parts.push(
@@ -427,7 +432,7 @@
           '" y="' +
           (baseY + 17) +
           '" text-anchor="middle">' +
-          esc(item.id.split("_")[0]) +
+          esc(item.id) +
           "</text>"
       );
       parts.push(
@@ -663,34 +668,60 @@
   window.addEventListener("keydown", initAudio, { once: true });
 
   /* ----------------------------------------------------------
-     Hero arena
+     Tournament
      ---------------------------------------------------------- */
 
-  var cabinets = {
-    hero: null,
-    replay: null
-  };
+  var FALLBACK_AGENTS = [
+    {
+      key: "hope",
+      name: "HOPE",
+      display: "HOPE",
+      sprite: "blue",
+      kind: "duelling DQN",
+      role: "Submitted agent",
+      score: 4.831,
+      ci: 0.342,
+      params: 6055,
+      actMs: 1.34
+    },
+    {
+      key: "linear",
+      name: "umut_linear_agent",
+      display: "Linear Q",
+      sprite: "green",
+      kind: "linear Q",
+      role: "Highest raw score",
+      score: 4.995,
+      ci: 0.121,
+      params: 150,
+      actMs: 0.42
+    },
+    {
+      key: "rule",
+      name: "rule_based_agent",
+      display: "Rule-based",
+      sprite: "pink",
+      kind: "search",
+      role: "Frozen reference",
+      score: 3.317,
+      ci: 0.247,
+      params: 0,
+      actMs: 20.2
+    }
+  ];
 
-  function initHero() {
+  function initTournament() {
     var canvas = $("[data-canvas]");
     var cabinet = $("[data-cabinet]");
     if (!canvas || !cabinet) return;
-    if (!window.BombeRLe || !replayData) {
-      var title = $("[data-overlay-title]");
-      var copy = $("[data-overlay-copy]");
-      var action = $("[data-overlay-action]");
-      if (title) title.textContent = "Replay data unavailable.";
-      if (copy) {
-        copy.textContent =
-          "The generated round could not be loaded. The source, downloads and results are still available below.";
-      }
-      if (action) action.disabled = true;
-      return;
-    }
 
+    var picker = $("[data-agent-picker]");
+    var roundPicker = $("[data-round-picker]");
+    var runButton = $("[data-run]");
+    var setupNote = $("[data-setup-note]");
     var scoreEl = $("[data-score]");
+    var roundEl = $("[data-round]");
     var stepEl = $("[data-step]");
-    var modeEl = $("[data-mode-label]");
     var statusEl = $("[data-status]");
     var scoreboard = $("[data-scoreboard]");
     var overlay = $("[data-overlay]");
@@ -700,62 +731,214 @@
     var overlayAction = $("[data-overlay-action]");
     var overlaySecondary = $("[data-overlay-secondary]");
     var pauseButton = $("[data-pause]");
+    var speedButton = $("[data-speed]");
     var soundButton = $("[data-sound]");
-    var restartButton = $("[data-restart]");
     var fullscreenButton = $("[data-fullscreen]");
     var toastEl = $("[data-toast]");
-    var modeButtons = $$("[data-mode]");
-    var watchButton = $("[data-watch]");
-    var playAgain = $("[data-play-again]");
-    var endTimer = null;
-    var toastTimer = null;
-    var overlayActionMode = "start-play";
+    var summaryEl = $("[data-summary]");
 
-    var session = new window.BombeRLe.ArenaSession({
-      canvas: canvas,
-      recording: replayData,
-      playLayout: window.BombeRLe.layoutForPlay(replayData),
-      mode: "play",
-      onUpdate: sync,
-      onEnd: onEnd,
-      onEvents: onEvents
-    });
-    cabinets.hero = session;
-
-    function focusAgent(state, current) {
-      var mode = current ? current.mode : session.mode;
-      if (mode === "play") {
-        return state.agents.filter(function (agent) {
-          return agent.human;
-        })[0];
+    if (!window.BombeRLe) {
+      if (overlayTitle) overlayTitle.textContent = "The arena could not load.";
+      if (overlayCopy) {
+        overlayCopy.textContent =
+          "The game engine is unavailable. The report, source and downloads are still below.";
       }
-      return state.agents.filter(function (agent) {
-        return agent.name === replayData.agent;
-      })[0];
+      if (overlayAction) overlayAction.disabled = true;
+      if (runButton) runButton.disabled = true;
+      return;
+    }
+
+    var card = (stats && stats.scorecard) || FALLBACK_AGENTS;
+    var playable = ["hope", "linear", "rule"]
+      .map(function (key) {
+        return card.filter(function (agent) {
+          return agent.key === key;
+        })[0];
+      })
+      .filter(Boolean);
+    if (!playable.length) playable = FALLBACK_AGENTS;
+
+    var selected =
+      playable.filter(function (agent) {
+        return agent.key === "hope";
+      })[0] || playable[0];
+    var rounds = 5;
+    var session = null;
+    var preview = null;
+    var running = false;
+    var toastTimer = null;
+    var overlayIntent = "run";
+
+    function agentSummary(agent) {
+      if (agent.key === "rule") {
+        return (
+          "Rule-based: BFS to coins and crates. Report score " +
+          agent.score.toFixed(3) +
+          " ± " +
+          agent.ci.toFixed(3) +
+          " (95% CI)."
+        );
+      }
+      return (
+        agent.display +
+        ": " +
+        agent.params.toLocaleString() +
+        " parameters, " +
+        Number(agent.actMs).toFixed(2) +
+        " ms per action. Report score " +
+        agent.score.toFixed(3) +
+        " ± " +
+        agent.ci.toFixed(3) +
+        " (95% CI)."
+      );
+    }
+
+    function renderPicker() {
+      if (!picker) return;
+      picker.innerHTML = playable
+        .map(function (agent) {
+          return (
+            '<button class="agent-choice" type="button" data-agent="' +
+            esc(agent.key) +
+            '" aria-pressed="' +
+            (agent.key === selected.key ? "true" : "false") +
+            '">' +
+            '<img src="assets/game/robot-' +
+            esc(agent.sprite) +
+            '.png" alt="" width="24" height="24">' +
+            '<span class="agent-choice-text"><strong>' +
+            esc(agent.display) +
+            "</strong><small>" +
+            esc(agent.kind) +
+            " · " +
+            agent.score.toFixed(3) +
+            "</small></span>" +
+            "</button>"
+          );
+        })
+        .join("");
+      if (setupNote) setupNote.textContent = agentSummary(selected);
+    }
+
+    function setLocked(locked) {
+      $$("[data-agent]", picker).forEach(function (button) {
+        button.disabled = locked;
+        button.classList.toggle(
+          "is-active",
+          button.getAttribute("data-agent") === selected.key
+        );
+      });
+      if (roundPicker) {
+        $$("button", roundPicker).forEach(function (button) {
+          button.disabled = locked;
+          button.classList.toggle(
+            "is-active",
+            Number(button.getAttribute("data-rounds")) === rounds
+          );
+          button.setAttribute(
+            "aria-pressed",
+            Number(button.getAttribute("data-rounds")) === rounds
+              ? "true"
+              : "false"
+          );
+        });
+      }
+      if (runButton) {
+        runButton.disabled = locked || !boards || !boards.length;
+        runButton.innerHTML = locked
+          ? 'Tournament running <span aria-hidden="true">…</span>'
+          : 'Run tournament <span aria-hidden="true">→</span>';
+      }
+    }
+
+    function showToast(message) {
+      if (!toastEl) return;
+      window.clearTimeout(toastTimer);
+      toastEl.hidden = false;
+      toastEl.textContent = message;
+      toastEl.classList.add("is-visible");
+      toastTimer = window.setTimeout(function () {
+        toastEl.classList.remove("is-visible");
+      }, 1900);
+    }
+
+    function showOverlay(options) {
+      if (!overlay) return;
+      overlay.hidden = false;
+      overlay.classList.remove("is-hiding");
+      if (overlayKicker) overlayKicker.textContent = options.kicker;
+      if (overlayTitle) overlayTitle.innerHTML = options.title;
+      if (overlayCopy) overlayCopy.innerHTML = options.copy;
+      if (overlayAction) {
+        overlayAction.hidden = !options.action;
+        overlayAction.innerHTML = options.action
+          ? esc(options.action) + ' <span aria-hidden="true">→</span>'
+          : "";
+        overlayAction.disabled = false;
+      }
+      if (runButton) runButton.hidden = !!options.action;
+      if (overlaySecondary) {
+        if (options.secondary) {
+          overlaySecondary.hidden = false;
+          overlaySecondary.textContent = options.secondary;
+        } else {
+          overlaySecondary.hidden = true;
+          overlaySecondary.textContent = "";
+        }
+      }
+      overlayIntent = options.intent || "run";
+    }
+
+    function hideOverlay() {
+      if (!overlay) return;
+      overlay.classList.add("is-hiding");
+      window.setTimeout(function () {
+        overlay.hidden = true;
+        overlay.classList.remove("is-hiding");
+      }, 260);
+    }
+
+    function renderPreview() {
+      if (!boards || !boards.length) return;
+      if (!preview) preview = new window.BombeRLe.Renderer(canvas);
+      var state = window.BombeRLe.createState(
+        window.BombeRLe.layoutForBoard(boards[0], selected)
+      );
+      preview.reset();
+      preview.draw(state, performance.now());
     }
 
     function sync(state, current) {
-      var focus = focusAgent(state, current);
+      var focus = null;
+      state.agents.forEach(function (agent) {
+        if (agent.name === selected.name) focus = agent;
+      });
+
       if (scoreEl) scoreEl.textContent = pad(focus ? focus.score : 0, 2);
       if (stepEl) stepEl.textContent = pad(state.step, 3);
-      if (modeEl) modeEl.textContent = current.mode === "watch" ? "WATCH" : "PLAY";
+      if (roundEl) {
+        roundEl.textContent =
+          Math.min(current.roundIndex + 1, current.totalRounds) +
+          "/" +
+          current.totalRounds;
+      }
 
       if (statusEl) {
-        var dead = focus && focus.dead;
         var label = "READY";
-        if (current.ended) label = dead ? "OUT" : "DONE";
+        if (current.finished) label = "DONE";
+        else if (current.roundEnded) label = "ROUND";
         else if (current.playing) label = "LIVE";
         else if (state.step > 0) label = "PAUSED";
         statusEl.textContent = label;
-        statusEl.classList.toggle("is-danger", !!dead && current.ended);
-        statusEl.classList.toggle("is-win", !!current.ended && !dead);
+        statusEl.classList.toggle("is-danger", false);
+        statusEl.classList.toggle("is-win", !!current.finished);
       }
 
       if (scoreboard) {
         scoreboard.innerHTML = state.agents
           .map(function (agent) {
             var classes = ["score-row"];
-            if (agent.human) classes.push("is-you");
+            if (agent.focus) classes.push("is-focus");
             if (agent.dead) classes.push("is-dead");
             return (
               '<div class="' +
@@ -776,179 +959,279 @@
       }
 
       if (pauseButton) {
-        pauseButton.disabled = current.ended;
-        pauseButton.textContent = current.playing ? "Pause" : "Resume";
-      }
-
-      modeButtons.forEach(function (button) {
-        var active = button.getAttribute("data-mode") === current.mode;
-        button.classList.toggle("is-active", active);
-        button.setAttribute("aria-pressed", active ? "true" : "false");
-      });
-
-      if (current.mode === "watch" && current.ended) {
-        current.verified = verifyWatch(current);
+        pauseButton.disabled = current.finished || current.roundEnded;
+        pauseButton.textContent =
+          current.playing && !current.finished ? "Pause" : "Resume";
       }
     }
 
-    function verifyWatch(current) {
-      if (!replayData || !replayData.finalScores) return false;
-      var ok = Object.keys(replayData.finalScores).every(function (name) {
-        var agent = current.state.agents.filter(function (item) {
-          return item.name === name;
-        })[0];
-        return agent && agent.score === replayData.finalScores[name];
-      });
-      if (!ok) {
-        console.warn(
-          "[BombeRLe] replay score mismatch",
-          current.state.agents.map(function (agent) {
-            return agent.name + ": " + agent.score;
-          }),
-          replayData.finalScores
-        );
+    function renderSummary(current, final) {
+      if (!summaryEl) return;
+      var data = current.summary();
+      if (!data.results.length) {
+        summaryEl.hidden = true;
+        return;
       }
-      return ok;
+      var rows = data.results
+        .map(function (result) {
+          return (
+            "<tr" +
+            (result.won ? ' class="is-win"' : "") +
+            "><td>" +
+            result.round +
+            "</td><td>" +
+            result.seed +
+            '</td><td class="num">' +
+            result.score +
+            '</td><td class="num">' +
+            result.coins +
+            '</td><td class="num">' +
+            result.kills +
+            '</td><td class="num">' +
+            result.suicides +
+            '</td><td class="num">' +
+            result.steps +
+            "</td></tr>"
+          );
+        })
+        .join("");
+
+      summaryEl.innerHTML =
+        '<div class="summary-head">' +
+        '<div><p class="kicker">' +
+        (final ? "Tournament complete" : "Live tournament log") +
+        "</p><h3>" +
+        esc(selected.display) +
+        " · " +
+        data.rounds +
+        " round" +
+        (data.rounds === 1 ? "" : "s") +
+        "</h3></div>" +
+        '<span class="summary-tag">' +
+        (final ? "final" : "running") +
+        "</span></div>" +
+        '<div class="summary-totals">' +
+        '<div><span>Avg score</span><strong>' +
+        data.meanScore.toFixed(2) +
+        "</strong></div>" +
+        '<div><span>Coins / round</span><strong>' +
+        data.meanCoins.toFixed(2) +
+        "</strong></div>" +
+        '<div><span>Kills / round</span><strong>' +
+        data.meanKills.toFixed(2) +
+        "</strong></div>" +
+        '<div><span>Suicides / round</span><strong>' +
+        data.meanSuicides.toFixed(2) +
+        "</strong></div>" +
+        '<div><span>Rounds won</span><strong>' +
+        data.wins +
+        "/" +
+        data.rounds +
+        "</strong></div>" +
+        "</div>" +
+        '<div class="summary-table-wrap"><table class="summary-table">' +
+        "<thead><tr><th>#</th><th>Board</th><th>Score</th><th>Coins</th>" +
+        "<th>Kills</th><th>Suicide</th><th>Steps</th></tr></thead>" +
+        "<tbody>" +
+        rows +
+        "</tbody></table></div>" +
+        '<p class="summary-note">Live browser sample. A round stops when your robot is knocked out, so shorter rounds are early exits. The report card is 100 rounds ' +
+        "on each of ten boards, so this table is a demonstration, not the published mean.</p>";
+      summaryEl.hidden = false;
     }
 
     function onEvents(events) {
-      if (session.mode === "watch" || !Sound.enabled) return;
-      var focus = session.state.agents.filter(function (agent) {
-        return agent.human;
-      })[0];
-      if (!focus) return;
+      if (!Sound.enabled) return;
+      var focusName = selected.name;
       events.forEach(function (event) {
-        if (event.type === "coin" && event.agent === focus.name) Sound.coin();
-        if (event.type === "bomb" && event.agent === focus.name) Sound.bomb();
         if (event.type === "explosion") Sound.explosion();
-        if (event.type === "kill" && event.agent === focus.name) Sound.kill();
+        if (event.type === "coin" && event.agent === focusName) Sound.coin();
+        if (event.type === "bomb" && event.agent === focusName) Sound.bomb();
+        if (event.type === "kill" && event.agent === focusName) Sound.kill();
         if (
-          (event.type === "death" && event.agent === focus.name) ||
-          (event.type === "suicide" && event.agent === focus.name)
+          (event.type === "death" && event.agent === focusName) ||
+          (event.type === "suicide" && event.agent === focusName)
         ) {
           Sound.death();
         }
       });
     }
 
-    function showToast(message) {
-      if (!toastEl) return;
-      window.clearTimeout(toastTimer);
-      toastEl.hidden = false;
-      toastEl.textContent = message;
-      toastEl.classList.add("is-visible");
-      toastTimer = window.setTimeout(function () {
-        toastEl.classList.remove("is-visible");
-      }, 1800);
+    function onRound(result, all) {
+      showToast(
+        "Round " + result.round + " · score " + result.score
+      );
+      if (session) renderSummary(session, false);
     }
 
-    function showOverlay(options) {
-      window.clearTimeout(endTimer);
-      if (!overlay) return;
-      overlay.hidden = false;
-      overlay.classList.remove("is-hiding");
-      if (overlayKicker) overlayKicker.textContent = options.kicker;
-      if (overlayTitle) overlayTitle.textContent = options.title;
-      if (overlayCopy) overlayCopy.innerHTML = options.copy;
-      if (overlayAction) {
-        overlayAction.innerHTML =
-          esc(options.action) + ' <span aria-hidden="true">→</span>';
-        overlayAction.disabled = false;
+    function onEnd(summary) {
+      running = false;
+      setLocked(false);
+      renderSummary(session, true);
+      var report =
+        "Report mean " +
+        selected.score.toFixed(3) +
+        " ± " +
+        selected.ci.toFixed(3) +
+        " (95% CI). ";
+      showOverlay({
+        kicker:
+          "Tournament complete · " +
+          summary.rounds +
+          " round" +
+          (summary.rounds === 1 ? "" : "s"),
+        title:
+          esc(selected.display) +
+          " averaged <em>" +
+          summary.meanScore.toFixed(2) +
+          "</em> points.",
+        copy:
+          "<strong>" +
+          summary.meanCoins.toFixed(2) +
+          "</strong> coins and <strong>" +
+          summary.meanKills.toFixed(2) +
+          "</strong> kills per round, <strong>" +
+          summary.meanSuicides.toFixed(2) +
+          "</strong> suicides, <strong>" +
+          summary.wins +
+          "</strong> of " +
+          summary.rounds +
+          " rounds won. " +
+          report +
+          "This is a live browser sample, not the 100-round evaluation.",
+        action: "Run it again",
+        secondary: "Change agent",
+        intent: "again"
+      });
+    }
+
+    function destroySession() {
+      if (!session) return;
+      session.destroy();
+      session = null;
+    }
+
+    function startTournament() {
+      if (!boards || !boards.length) {
+        showToast("Board data unavailable");
+        return;
       }
-      if (overlaySecondary) {
-        if (options.secondary) {
-          overlaySecondary.hidden = false;
-          overlaySecondary.textContent = options.secondary;
+      destroySession();
+      hideOverlay();
+      if (summaryEl) summaryEl.hidden = true;
+      running = true;
+      setLocked(true);
+      session = new window.BombeRLe.TournamentSession({
+        canvas: canvas,
+        boards: boards,
+        selected: selected,
+        rounds: rounds,
+        speed: 2,
+        onUpdate: sync,
+        onRound: onRound,
+        onEnd: onEnd,
+        onEvents: onEvents
+      });
+      if (speedButton) speedButton.textContent = "Speed 2×";
+      showToast(
+        selected.display +
+          " · " +
+          rounds +
+          " round" +
+          (rounds === 1 ? "" : "s") +
+          " vs 3 rule bots"
+      );
+    }
+
+    function openSetup() {
+      destroySession();
+      running = false;
+      setLocked(false);
+      if (runButton) runButton.hidden = false;
+      hideOverlay();
+      if (summaryEl) summaryEl.hidden = true;
+      if (pauseButton) {
+        pauseButton.disabled = true;
+        pauseButton.textContent = "Pause";
+      }
+      if (scoreEl) scoreEl.textContent = "00";
+      if (stepEl) stepEl.textContent = "000";
+      if (roundEl) roundEl.textContent = "–/–";
+      if (statusEl) {
+        statusEl.textContent = "READY";
+        statusEl.classList.remove("is-win", "is-danger");
+      }
+      renderPreview();
+      var focus = $("[data-agent]", picker);
+      if (focus) focus.focus();
+      showToast("Pick an agent");
+    }
+
+    renderPicker();
+    setLocked(false);
+
+    if (picker) {
+      picker.addEventListener("click", function (event) {
+        var button = event.target.closest("[data-agent]");
+        if (!button || button.disabled) return;
+        var key = button.getAttribute("data-agent");
+        var next = playable.filter(function (agent) {
+          return agent.key === key;
+        })[0];
+        if (!next) return;
+        selected = next;
+        renderPicker();
+        setLocked(false);
+        renderPreview();
+        showToast(next.display + " selected");
+      });
+    }
+
+    if (roundPicker) {
+      roundPicker.addEventListener("click", function (event) {
+        var button = event.target.closest("[data-rounds]");
+        if (!button || button.disabled) return;
+        rounds = Number(button.getAttribute("data-rounds")) || 5;
+        setLocked(false);
+      });
+    }
+
+    if (runButton) {
+      runButton.addEventListener("click", startTournament);
+    }
+
+    if (overlayAction) {
+      overlayAction.addEventListener("click", function () {
+        if (overlayIntent === "again") startTournament();
+        else startTournament();
+      });
+    }
+
+    if (overlaySecondary) {
+      overlaySecondary.addEventListener("click", openSetup);
+    }
+
+    if (pauseButton) {
+      pauseButton.addEventListener("click", function () {
+        if (!session || session.finished) return;
+        if (session.playing) {
+          session.pause();
+          showToast("Tournament paused");
         } else {
-          overlaySecondary.hidden = true;
-          overlaySecondary.textContent = "";
+          session.resume();
+          showToast("Tournament resumed");
         }
-      }
-      overlayActionMode = options.intent;
+      });
     }
 
-    function hideOverlay() {
-      if (!overlay) return;
-      window.clearTimeout(endTimer);
-      overlay.classList.add("is-hiding");
-      endTimer = window.setTimeout(function () {
-        overlay.hidden = true;
-        overlay.classList.remove("is-hiding");
-      }, 260);
-    }
-
-    function startMode(mode, autostart) {
-      window.clearTimeout(endTimer);
-      if (session.mode !== mode) session.setMode(mode);
-      else session.reset();
-      if (autostart !== false) {
-        session.armed = true;
-        session.start();
-        hideOverlay();
-        try {
-          canvas.focus({ preventScroll: true });
-        } catch (error) {
-          canvas.focus();
-        }
-      } else {
-        sync(session.state, session);
-      }
-    }
-
-    function onEnd(state) {
-      var focus = focusAgent(state, session);
-      window.clearTimeout(endTimer);
-      endTimer = window.setTimeout(function () {
-        if (session.mode === "play") {
-          var agents = state.agents.slice().sort(function (a, b) {
-            return b.score - a.score;
-          });
-          var rank =
-            agents.findIndex(function (agent) {
-              return agent.human;
-            }) + 1;
-          var dead = focus && focus.dead;
-          showOverlay({
-            kicker: dead ? "Round over · eliminated" : "Round over · 400 steps",
-            title: dead
-              ? "Blown up at step " + state.step + "."
-              : "You survived all 400 steps.",
-            copy:
-              "Score <strong>" +
-              (focus ? focus.score : 0) +
-              "</strong> · " +
-              (focus ? focus.coins : 0) +
-              " coins · " +
-              (focus ? focus.kills : 0) +
-              " eliminations · rank " +
-              rank +
-              " of 4. The rule bots do not wait around.",
-            action: "Run it again",
-            secondary: "Watch the recorded agent",
-            intent: "again-play"
-          });
-        } else {
-          var candidate = state.agents.filter(function (agent) {
-            return agent.name === replayData.agent;
-          })[0];
-          var verified = verifyWatch(session);
-          showOverlay({
-            kicker: "Recorded round · seed 19",
-            title:
-              "The candidate finishes on " +
-              (candidate ? candidate.score : replayData.finalScores[replayData.agent]) +
-              " points.",
-            copy:
-              "Three coins, two eliminations, zero suicides, 400 steps. " +
-              (verified
-                ? "The browser simulation reproduced the recorded score exactly."
-                : "The replay score could not be verified against the recorded result."),
-            action: "Replay the round",
-            secondary: "Take control",
-            intent: "again-watch"
-          });
-        }
-      }, 760);
+    if (speedButton) {
+      speedButton.addEventListener("click", function () {
+        if (!session) return;
+        var next = session.speed === 1 ? 2 : session.speed === 2 ? 4 : 1;
+        session.setSpeed(next);
+        speedButton.textContent = "Speed " + next + "×";
+        showToast("Speed " + next + "×");
+      });
     }
 
     function setSound(enabled, silent) {
@@ -964,68 +1247,6 @@
       } else {
         showToast("Sound off");
       }
-    }
-
-    modeButtons.forEach(function (button) {
-      button.addEventListener("click", function () {
-        var mode = button.getAttribute("data-mode");
-        if (mode === session.mode && session.playing && !session.ended) {
-          button.blur();
-          return;
-        }
-        startMode(mode, true);
-        showToast(mode === "watch" ? "Watching seed 19" : "Your round");
-      });
-    });
-
-    if (watchButton) {
-      watchButton.addEventListener("click", function () {
-        startMode("watch", true);
-        showToast("Watching seed 19");
-      });
-    }
-
-    if (overlayAction) {
-      overlayAction.addEventListener("click", function () {
-        if (overlayActionMode === "again-play") {
-          startMode("play", true);
-        } else if (overlayActionMode === "again-watch") {
-          startMode("watch", true);
-        } else if (overlayActionMode === "start-watch") {
-          startMode("watch", true);
-        } else {
-          startMode("play", true);
-        }
-      });
-    }
-
-    if (overlaySecondary) {
-      overlaySecondary.addEventListener("click", function () {
-        if (overlayActionMode === "again-play") startMode("watch", true);
-        else if (overlayActionMode === "again-watch") startMode("play", true);
-        else startMode("play", true);
-      });
-    }
-
-    if (pauseButton) {
-      pauseButton.addEventListener("click", function () {
-        if (session.mode === "play") {
-          session.toggle();
-          showToast(session.playing ? "Running" : "Paused");
-        } else if (session.ended) {
-          startMode("watch", true);
-        } else {
-          session.toggle();
-          showToast(session.playing ? "Replay running" : "Replay paused");
-        }
-      });
-    }
-
-    if (restartButton) {
-      restartButton.addEventListener("click", function () {
-        startMode(session.mode, true);
-        showToast(session.mode === "watch" ? "Replay restarted" : "Round restarted");
-      });
     }
 
     if (soundButton) {
@@ -1049,30 +1270,7 @@
       });
     }
 
-    if (playAgain) {
-      playAgain.addEventListener("click", function (event) {
-        event.preventDefault();
-        startMode("play", true);
-        document.getElementById("play").scrollIntoView({
-          behavior: reducedMotion ? "auto" : "smooth",
-          block: "start"
-        });
-      });
-    }
-
-    var keyMap = {
-      arrowup: "UP",
-      w: "UP",
-      arrowdown: "DOWN",
-      s: "DOWN",
-      arrowleft: "LEFT",
-      a: "LEFT",
-      arrowright: "RIGHT",
-      d: "RIGHT"
-    };
-
     window.addEventListener("keydown", function (event) {
-      if (!session.armed) return;
       var target = event.target;
       if (
         target &&
@@ -1083,122 +1281,25 @@
       ) {
         return;
       }
-      var key = event.key.toLowerCase();
-      if (keyMap[key] && session.mode === "play") {
+      if (event.key.toLowerCase() === "p" && !event.repeat) {
+        if (!session || session.finished) return;
         event.preventDefault();
-        session.setDirection(keyMap[key]);
-      } else if (key === " " || key === "spacebar") {
-        if (session.mode === "play") {
-          event.preventDefault();
-          if (!event.repeat) session.queueBomb();
-        }
-      } else if (key === "p") {
-        event.preventDefault();
-        if (!event.repeat) session.toggle();
-      } else if (key === "r") {
-        event.preventDefault();
-        if (!event.repeat) startMode(session.mode, true);
+        if (session.playing) session.pause();
+        else session.resume();
       }
     });
 
-    window.addEventListener("keyup", function (event) {
-      if (!session.armed) return;
-      var key = event.key.toLowerCase();
-      if (keyMap[key]) session.clearDirection(keyMap[key]);
-    });
-
-    canvas.addEventListener("pointerdown", function () {
-      session.armed = true;
-    });
-
-    document.addEventListener("pointerdown", function (event) {
-      if (cabinet.contains(event.target)) return;
-      session.armed = false;
-    });
-
-    /* Touch joystick */
-    var joystick = $("[data-joystick]");
-    var thumb = $("[data-joystick-thumb]");
-    var castButton = $("[data-cast]");
-    var joystickPointer = null;
-
-    function resetThumb() {
-      if (thumb) thumb.style.transform = "translate(0px, 0px)";
-    }
-
-    function moveJoystick(event) {
-      if (!joystick || !session.playing || session.mode !== "play") return;
-      var rect = joystick.getBoundingClientRect();
-      var dx = event.clientX - (rect.left + rect.width / 2);
-      var dy = event.clientY - (rect.top + rect.height / 2);
-      var max = rect.width * 0.3;
-      var distance = Math.sqrt(dx * dx + dy * dy);
-      var ratio = distance > max ? max / distance : 1;
-      var tx = dx * ratio;
-      var ty = dy * ratio;
-      if (thumb) {
-        thumb.style.transform =
-          "translate(" + tx.toFixed(1) + "px, " + ty.toFixed(1) + "px)";
-      }
-      if (distance < 7) {
-        session.clearDirection();
-        return;
-      }
-      if (Math.abs(dx) > Math.abs(dy)) {
-        session.setDirection(dx > 0 ? "RIGHT" : "LEFT");
-      } else {
-        session.setDirection(dy > 0 ? "DOWN" : "UP");
-      }
-    }
-
-    if (joystick) {
-      joystick.addEventListener("pointerdown", function (event) {
-        if (!session.playing) {
-          if (!session.ended && session.state.step === 0) startMode("play", true);
-          return;
-        }
-        joystickPointer = event.pointerId;
-        if (joystick.setPointerCapture) {
-          joystick.setPointerCapture(event.pointerId);
-        }
-        event.preventDefault();
-        moveJoystick(event);
-      });
-      joystick.addEventListener("pointermove", function (event) {
-        if (joystickPointer !== event.pointerId) return;
-        event.preventDefault();
-        moveJoystick(event);
-      });
-      function endJoystick(event) {
-        if (joystickPointer !== event.pointerId) return;
-        joystickPointer = null;
-        session.clearDirection();
-        resetThumb();
-      }
-      joystick.addEventListener("pointerup", endJoystick);
-      joystick.addEventListener("pointercancel", endJoystick);
-    }
-
-    if (castButton) {
-      castButton.addEventListener("click", function () {
-        if (!session.playing) {
-          if (!session.ended && session.state.step === 0) startMode("play", true);
-          return;
-        }
-        session.queueBomb();
-      });
-    }
-
-    /* Initial state */
-    sync(session.state, session);
+    renderPreview();
     showOverlay({
-      kicker: "Classic · seed 19 arena",
-      title: "Four robots. One arena.",
+      kicker: "Classic · 4 agents · 400 steps",
+      title: "Pick an agent.<br>Run the tournament.",
       copy:
-        "Collect coins. Drop bombs. The other three robots are the original rule-based agents. One hit ends your round.",
-      action: "Start the round",
+        "HOPE and Linear Q are the real trained NumPy policies, running in the browser. " +
+        "The other three robots are the original rule-based agents. " +
+        "Each round runs until your robot is knocked out or the 400-step limit.",
+      action: "",
       secondary: "",
-      intent: "start-play"
+      intent: "run"
     });
   }
 
@@ -1230,7 +1331,6 @@
       onUpdate: sync,
       onEnd: onEnd
     });
-    cabinets.replay = session;
 
     function sync(state, current) {
       if (progressEl) {
@@ -1346,7 +1446,7 @@
     renderChart();
     initSource();
     initReveal();
-    initHero();
+    initTournament();
     initReplay();
   }
 

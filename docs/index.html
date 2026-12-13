@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BombeRLe — a Bomberman RL agent, live in the browser</title>
-  <meta name="description" content="A 17×17 Bomberman arena, four agents and a NumPy DQN. Play the original rules in the browser, watch a real recorded round, and read the experiment log behind the agent.">
+  <meta name="description" content="Pick HOPE, Linear Q or the rule-based bot, run a real 17 × 17 Bomberman tournament against three bots, and compare the live result with the final report's 100-round evaluation.">
   <meta name="theme-color" content="#070c0e">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://umutalperencengiz.github.io/bomberman-rl-agent/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="BombeRLe — Bomb. Learn. Repeat.">
-  <meta property="og:description" content="Four robots, one arena, and a reinforcement-learning agent that learned the coins but not the blast.">
+  <meta property="og:title" content="BombeRLe — pick an agent, run the tournament">
+  <meta property="og:description" content="Four robots, one arena, two trained NumPy agents. Run a real tournament in the browser and read the evaluation behind the final report.">
   <meta property="og:url" content="https://umutalperencengiz.github.io/bomberman-rl-agent/">
   <meta property="og:image" content="assets/img/cover.jpg">
   <meta name="twitter:card" content="summary_large_image">
@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-  <a class="skip" href="#play">Skip to the arena</a>
+  <a class="skip" href="#play">Skip to the tournament</a>
 
   <header class="site-head">
     <div class="head-inner">
@@ -30,7 +30,7 @@
         <span class="brand-type"><strong>BOMBE RLE</strong><small>AGENT LAB · 2026</small></span>
       </a>
       <nav class="head-nav" aria-label="Sections">
-        <a href="#play">Play</a>
+        <a href="#play">Tournament</a>
         <a href="#arena">Arena</a>
         <a href="#agents">Agents</a>
         <a href="#training">Training</a>
@@ -44,7 +44,7 @@
       </div>
     </div>
     <nav class="mobile-nav" id="mobile-nav" data-mobile-nav hidden aria-label="Mobile sections">
-      <a href="#play">Play</a>
+      <a href="#play">Tournament</a>
       <a href="#arena">Arena</a>
       <a href="#agents">Agents</a>
       <a href="#training">Training</a>
@@ -65,10 +65,10 @@
             <span class="accent">LEARN.</span>
             <span>REPEAT.</span>
           </h1>
-          <p class="hero-lede" data-reveal>Four robots. One <strong>17 × 17</strong> arena. A NumPy DQN that learned to collect coins, dodge crates and chase the rule-based baseline — and still stands next to its own blast.</p>
+          <p class="hero-lede" data-reveal>Four robots. One <strong>17 × 17</strong> arena. Pick a trained agent, run a real tournament against three rule-based bots, then compare the live result with the final report.</p>
           <div class="hero-actions" data-reveal>
-            <a class="btn btn-primary" href="#play">Enter the arena <span aria-hidden="true">→</span></a>
-            <button class="btn btn-ghost" type="button" data-watch>Watch the agent <span class="play-glyph" aria-hidden="true">▶</span></button>
+            <a class="btn btn-primary" href="#play">Run a tournament <span aria-hidden="true">→</span></a>
+            <a class="btn btn-ghost" href="#replay">Watch HOPE's round <span class="play-glyph" aria-hidden="true">▶</span></a>
           </div>
           <dl class="hero-stats" data-reveal>
             <div><dt>Arena</dt><dd>17 × 17</dd></div>
@@ -81,58 +81,65 @@
         <div class="cabinet" id="play" data-cabinet data-reveal>
           <div class="cabinet-bar">
             <span class="cabinet-title"><i aria-hidden="true"></i> BOMBERMAN.EXE</span>
-            <div class="mode-switch" role="group" aria-label="Arena mode">
-              <button type="button" data-mode="play" class="is-active" aria-pressed="true">Play</button>
-              <button type="button" data-mode="watch" aria-pressed="false">Watch</button>
-            </div>
+            <span class="tournament-badge"><i aria-hidden="true"></i> Live tournament</span>
           </div>
 
           <div class="game-shell">
+            <div class="tournament-setup" data-setup>
+              <div class="setup-row">
+                <span class="setup-label">Agent</span>
+                <div class="agent-picker" data-agent-picker role="group" aria-label="Choose the agent to back"></div>
+              </div>
+              <div class="setup-row setup-row-rounds">
+                <span class="setup-label">Rounds</span>
+                <div class="round-picker" data-round-picker role="group" aria-label="Number of tournament rounds">
+                  <button type="button" data-rounds="3">3</button>
+                  <button type="button" data-rounds="5" class="is-active" aria-pressed="true">5</button>
+                  <button type="button" data-rounds="10">10</button>
+                </div>
+                <button class="btn btn-primary setup-run" type="button" data-run>Run tournament <span aria-hidden="true">→</span></button>
+              </div>
+              <p class="setup-note"><span data-setup-note>HOPE: 6,055 parameters, 1.34 ms per action. Report score 4.831 ± 0.342.</span> Live games are real browser rounds, not the 100-round card.</p>
+            </div>
+
             <div class="game-hud">
               <div class="hud-cell"><span>Score</span><strong data-score>00</strong></div>
+              <div class="hud-cell"><span>Round</span><strong data-round>–/–</strong></div>
               <div class="hud-cell"><span>Step</span><strong data-step>000</strong></div>
-              <div class="hud-cell"><span>Mode</span><strong data-mode-label>PLAY</strong></div>
               <div class="hud-cell hud-cell-status"><span>Status</span><strong data-status>READY</strong></div>
             </div>
 
             <div class="board-frame">
-              <canvas data-canvas width="510" height="510" tabindex="0" aria-label="Bomberman arena. Use WASD or arrow keys to move, Space to drop a bomb, P to pause."></canvas>
+              <canvas data-canvas width="510" height="510" aria-label="Live Bomberman tournament board. Four agents, classic rules."></canvas>
               <div class="board-overlay" data-overlay>
-                <p class="overlay-kicker" data-overlay-kicker>Classic · seed 19</p>
-                <h2 data-overlay-title>Four robots. One arena.</h2>
-                <p data-overlay-copy>Collect coins. Drop bombs. The other three robots are the original rule-based agents. One hit ends your round.</p>
-                <button class="btn btn-primary" type="button" data-overlay-action>Start the round <span aria-hidden="true">→</span></button>
+                <p class="overlay-kicker" data-overlay-kicker>Classic · 4 agents · 400 steps</p>
+                <h2 data-overlay-title>Pick an agent.<br>Run the tournament.</h2>
+                <p data-overlay-copy>HOPE and Linear Q are the real trained NumPy policies, running in the browser. The other three robots are the original rule-based agents. Each round runs until your robot is knocked out or the 400-step limit.</p>
+                <button class="btn btn-primary" type="button" data-overlay-action hidden>Run tournament <span aria-hidden="true">→</span></button>
                 <button class="overlay-secondary" type="button" data-overlay-secondary hidden></button>
-                <p class="overlay-hint"><kbd>WASD</kbd> move · <kbd>Space</kbd> bomb · <kbd>P</kbd> pause</p>
+                <p class="overlay-hint">3 rule bots · classic scenario · one hit knocks a robot out</p>
               </div>
               <div class="board-toast" data-toast hidden aria-live="polite"></div>
             </div>
 
-            <div class="scoreboard" data-scoreboard aria-label="Arena scoreboard"></div>
+            <div class="scoreboard" data-scoreboard aria-label="Live tournament scoreboard"></div>
 
             <div class="game-rail">
               <button type="button" data-pause disabled>Pause</button>
+              <button type="button" data-speed>Speed 2×</button>
               <button type="button" data-sound aria-pressed="true">Sound on</button>
-              <button type="button" data-restart>Restart</button>
               <button type="button" data-fullscreen>Fullscreen</button>
             </div>
 
-            <div class="touch-controls" data-touch>
-              <div class="joystick" data-joystick aria-label="Touch joystick">
-                <div class="joystick-ring"></div>
-                <div class="joystick-thumb" data-joystick-thumb></div>
-              </div>
-              <p class="touch-hint">Drag to move<br><span>Tap cast to bomb</span></p>
-              <button class="cast-btn" type="button" data-cast aria-label="Drop a bomb">Cast</button>
-            </div>
+            <div class="tournament-summary" data-summary hidden></div>
           </div>
         </div>
       </div>
 
       <div class="hero-foot">
         <div class="container hero-foot-inner">
-          <p><span class="pulse-dot" aria-hidden="true"></span> The hero arena is playable. The roster and replay are from the trained project.</p>
-          <a href="#arena">How the rules work <span aria-hidden="true">↓</span></a>
+          <p><span class="pulse-dot" aria-hidden="true"></span> The tournament runs the submitted HOPE network and the linear baseline in your browser.</p>
+          <a href="#agents">Compare with the report <span aria-hidden="true">↓</span></a>
         </div>
       </div>
     </section>
@@ -140,10 +147,10 @@
     <div class="ticker" aria-hidden="true">
       <div class="ticker-track">
         <div class="ticker-group">
-          <span>+1 / coin</span><b>◆</b><span>+5 / kill</span><b>◆</b><span>Bomb timer 4</span><b>◆</b><span>Blast radius 3</span><b>◆</b><span>400 steps</span><b>◆</b><span>0.5 s per action</span><b>◆</b><span>One hit ends the round</span><b>◆</b>
+          <span>+1 / coin</span><b>◆</b><span>+5 / kill</span><b>◆</b><span>Bomb timer 4</span><b>◆</b><span>Blast radius 3</span><b>◆</b><span>400 steps</span><b>◆</b><span>0.5 s per action</span><b>◆</b><span>One hit knocks a robot out</span><b>◆</b>
         </div>
         <div class="ticker-group">
-          <span>+1 / coin</span><b>◆</b><span>+5 / kill</span><b>◆</b><span>Bomb timer 4</span><b>◆</b><span>Blast radius 3</span><b>◆</b><span>400 steps</span><b>◆</b><span>0.5 s per action</span><b>◆</b><span>One hit ends the round</span><b>◆</b>
+          <span>+1 / coin</span><b>◆</b><span>+5 / kill</span><b>◆</b><span>Bomb timer 4</span><b>◆</b><span>Blast radius 3</span><b>◆</b><span>400 steps</span><b>◆</b><span>0.5 s per action</span><b>◆</b><span>One hit knocks a robot out</span><b>◆</b>
         </div>
       </div>
     </div>
@@ -203,21 +210,21 @@
     <section class="section section-agents" id="agents" aria-labelledby="agents-title">
       <div class="container">
         <header class="section-head">
-          <p class="kicker" data-reveal>Agent roster / 02</p>
-          <h2 id="agents-title" data-reveal>They learned the coins.<br><em>Not the blast.</em></h2>
-          <p class="section-lede" data-reveal>The final card is the same for every agent: classic arena, three rule-based opponents, 100 rounds across 10 seeds. The hand-coded baseline is still the one to beat.</p>
+          <p class="kicker" data-reveal>Final card / 02</p>
+          <h2 id="agents-title" data-reveal>The top two<br><em>cannot be separated.</em></h2>
+          <p class="section-lede" data-reveal>Every agent below was measured the same way: 100 rounds on each of ten boards against three rule-based opponents, exploration off, on boards none of the learned agents had been selected on. HOPE beat the frozen baseline; Linear Q beat it by slightly more.</p>
         </header>
 
         <div class="roster" data-roster></div>
 
         <div class="roster-foot" data-reveal>
-          <div>
-            <p class="kicker">Also on the bench</p>
-            <div class="zoo" data-zoo></div>
-          </div>
           <div class="card-note">
             <p><strong>How to read the card</strong></p>
-            <p>Score is coins plus five per elimination, averaged per round. Suicide rate is the share of rounds an agent died to its own bomb. The learned agents close the coin gap but pay for it with a higher suicide rate.</p>
+            <p>Score is coins plus five per elimination, averaged per round. Margin is the agent's score minus the best opponent on the same board. Suicide is the share of rounds the agent died to its own blast. Error is the 95% confidence interval over the ten board means.</p>
+          </div>
+          <div class="card-note">
+            <p><strong>Why HOPE was submitted</strong></p>
+            <p>The score difference to Linear Q is −0.164 with a confidence interval of [−0.435, +0.107]; statistically, it is a tie. HOPE was chosen for behaviour: 0.290 suicides against 0.411, 0.066 more coins per round, and 1.34 ms per action. Raw score alone did not decide it.</p>
           </div>
         </div>
       </div>
@@ -227,34 +234,34 @@
       <div class="container">
         <header class="section-head">
           <p class="kicker" data-reveal>Training log / 03</p>
-          <h2 id="training-title" data-reveal>The scoreboard<br><em>does not lie.</em></h2>
-          <p class="section-lede" data-reveal>Every bar is a real EK-2 evaluation: classic arena, three rule-based opponents, four training seeds per configuration. Error bars are standard error of the mean. Two decisions moved the curve; several did not.</p>
+          <h2 id="training-title" data-reveal>What actually<br><em>moved the score.</em></h2>
+          <p class="section-lede" data-reveal>Every bar is a measured evaluation from the report. The two biggest gains came from the reward table and from what the agent trained against — not from adding parameters.</p>
         </header>
 
         <div class="training-grid">
           <div class="chart-panel" data-reveal>
             <div class="chart-head">
-              <span>Score per round · EK-2</span>
-              <span class="chart-legend"><i></i> mean ± SEM</span>
+              <span>Score per round · measured evaluations</span>
+              <span class="chart-legend"><i></i> mean ± 95% CI</span>
             </div>
             <div class="chart" data-chart></div>
           </div>
 
           <div class="training-notes">
             <article class="train-note" data-reveal>
-              <span class="note-num">+1.87</span>
+              <span class="note-num">+1.866</span>
               <h3>Align the reward</h3>
-              <p>Replacing the combat-shaped r04 scheme with r07 — coin 2.0, kill 5.0, crate 0.15 — moved the EK-2 score from <strong>2.11</strong> to <strong>3.98</strong>. The agent finally optimized what the tournament measures.</p>
+              <p>On the PyTorch agent, replacing the combat-shaped r04 table with r07 — coin 2.0, kill 5.0, crate 0.15 — moved the score from <strong>2.113</strong> to <strong>3.979</strong>. On the linear agent, the same realignment was worth <strong>+1.435</strong>.</p>
             </article>
             <article class="train-note" data-reveal style="--delay:.05s">
-              <span class="note-num">−0.49</span>
-              <h3>More opponents, worse play</h3>
-              <p>The mixed-opponent curriculum regressed against the fixed three-bot lobby: <strong>4.16 → 3.67</strong>. Catastrophic forgetting showed up when the opponent set changed between stages.</p>
+              <span class="note-num">−0.489</span>
+              <h3>Mixing opponent counts hurt</h3>
+              <p>Varying the number of opponents between curriculum stages cost <strong>0.489</strong>, and that arm's training curve was shrinking across its last fifth. The report calls it forgetting, not slow learning.</p>
             </article>
             <article class="train-note" data-reveal style="--delay:.1s">
-              <span class="note-num">+0.38</span>
+              <span class="note-num">+0.254</span>
               <h3>Types beat volume</h3>
-              <p>Training against three different opponent styles at once beat rule-bot-only training: <strong>3.91 → 4.29</strong>. The league variant added another <strong>+0.09</strong>, but with a wider interval.</p>
+              <p>Training against a rule bot, a coin collector and a learned linear agent at once beat a fixed lobby: <strong>4.035 → 4.288</strong>. It is the only opponent-schedule intervention on that agent that survived a test.</p>
             </article>
           </div>
         </div>
@@ -262,21 +269,21 @@
         <div class="signal-grid" data-reveal>
           <article class="signal-card">
             <p class="kicker">Input</p>
-            <h3>7 planes, 17 × 17</h3>
-            <p>Walls, crates, coins, self, opponents, bomb timers and a danger-time plane. The agent never sees pixels; it sees a tensor.</p>
-            <div class="plane-stack" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <h3>25 hand-built features</h3>
+            <p>Safe moves, danger, coin and crate directions, escape routes, bomb value and opponent direction. The agent never sees pixels; it sees a vector.</p>
+            <div class="feature-strip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </article>
           <article class="signal-card">
             <p class="kicker">Output</p>
             <h3>Six discrete actions</h3>
-            <p>UP, RIGHT, DOWN, LEFT, WAIT, BOMB. The order is frozen because saved models index into it.</p>
+            <p>UP, RIGHT, DOWN, LEFT, WAIT, BOMB. The order is frozen because the saved NumPy models index into it.</p>
             <div class="action-row" aria-hidden="true"><span>↑</span><span>→</span><span>↓</span><span>←</span><span>·</span><span class="bomb-action">B</span></div>
           </article>
           <article class="signal-card">
             <p class="kicker">Budget</p>
-            <h3>3.6 ms, not 500</h3>
-            <p>The candidate's mean action time is 3.6 ms against a 500 ms tournament budget. Timeout violations: zero.</p>
-            <div class="budget-bar" aria-hidden="true"><i style="--fill:0.7%"></i><span>3.6 ms / 500 ms</span></div>
+            <h3>1.34 ms, not 500</h3>
+            <p>HOPE's mean action time is 1.34 ms against the tournament's 500 ms budget. The 150-parameter linear agent runs in 0.42 ms. Both sit far inside the limit.</p>
+            <div class="budget-bar" aria-hidden="true"><i style="--fill:0.3%"></i><span>1.34 ms / 500 ms</span></div>
           </article>
         </div>
       </div>
@@ -286,19 +293,19 @@
       <div class="container replay-grid">
         <div class="replay-copy">
           <p class="kicker" data-reveal>Recorded round / 04</p>
-          <h2 id="replay-title" data-reveal>The candidate,<br><em>in motion.</em></h2>
-          <p class="section-lede" data-reveal>Seed 19. Classic arena. Three rule-based opponents. The candidate collects three coins, lands two kills, never suicides, and survives all 400 steps for a score of 13.</p>
+          <h2 id="replay-title" data-reveal>The submitted agent,<br><em>in motion.</em></h2>
+          <p class="section-lede" data-reveal>Seed 19. Classic arena. Three rule-based opponents. HOPE collects three coins, lands one kill, never suicides, and survives all 400 steps for a score of 8. This is a real recorded round, replayed through the same rules.</p>
           <div class="replay-stats" data-reveal>
-            <div><span>Score</span><strong>13</strong></div>
+            <div><span>Score</span><strong>8</strong></div>
             <div><span>Steps</span><strong>400</strong></div>
-            <div><span>Kills</span><strong>2</strong></div>
+            <div><span>Kills</span><strong>1</strong></div>
             <div><span>Suicides</span><strong>0</strong></div>
           </div>
           <div class="replay-actions" data-reveal>
-            <a class="btn btn-primary" href="#play" data-play-again>Play the same arena <span aria-hidden="true">→</span></a>
+            <a class="btn btn-primary" href="#play" data-play-again>Run a tournament <span aria-hidden="true">→</span></a>
             <button class="btn btn-ghost" type="button" data-replay-restart>Replay from the top</button>
           </div>
-          <p class="replay-note" data-reveal>This is a real recorded round, replayed through the same rules. The browser opponents in the playable arena are the original rule-based agent — not the DQN.</p>
+          <p class="replay-note" data-reveal>One round is an anecdote, not the final card. The 4.831 ± 0.342 (95% CI) score comes from 100 rounds on each of ten boards; the live tournament runs the same HOPE network in your browser.</p>
         </div>
 
         <div class="replay-frame" data-reveal>
@@ -311,10 +318,10 @@
             </span>
           </div>
           <div class="replay-board">
-            <canvas data-replay-canvas width="510" height="510" aria-label="Recorded round of the trained agent"></canvas>
+            <canvas data-replay-canvas width="510" height="510" aria-label="Recorded HOPE round"></canvas>
             <div class="replay-end" data-replay-end hidden>
               <p class="kicker">Round complete</p>
-              <h3>Score 13 · survived 400</h3>
+              <h3>Score 8 · survived 400</h3>
               <button class="btn btn-primary" type="button" data-replay-loop>Watch again</button>
             </div>
           </div>
@@ -331,14 +338,14 @@
         <header class="section-head">
           <p class="kicker" data-reveal>Source / 05</p>
           <h2 id="source-title" data-reveal>The parts that<br><em>do the thinking.</em></h2>
-          <p class="section-lede" data-reveal>The rule-based baseline, the tournament candidate, the feature stack, the reward engine, the DQN and the environment constants. Read them here or take the archive with you.</p>
+          <p class="section-lede" data-reveal>HOPE's callback and training loop, the linear agent, the feature stack, the danger map, the reward engine, the NumPy models and the environment constants. Read them here or take the archive with you.</p>
         </header>
 
         <div class="source-shell" data-reveal>
           <div class="source-tabs" role="tablist" aria-label="Source files" data-source-tabs></div>
           <div class="source-panel">
             <div class="source-meta">
-              <span data-source-path>agent_code/rule_based_agent/callbacks.py</span>
+              <span data-source-path>agent_code/HOPE/callbacks.py</span>
               <div>
                 <span data-source-lines>0 lines</span>
                 <button type="button" data-copy-source>Copy</button>
@@ -355,26 +362,26 @@
         <div class="files-copy">
           <p class="kicker" data-reveal>Files / 06</p>
           <h2 id="files-title" data-reveal>Take it<br><em>with you.</em></h2>
-          <p data-reveal>The final report, the submitted agent code and the full training source. The environment is pure Python, NumPy and pygame; the showcase is static HTML, CSS and Canvas.</p>
+          <p data-reveal>The final report, the submitted HOPE agent and the full training source. The environment is pure Python, NumPy and pygame; the showcase is static HTML, CSS and Canvas.</p>
           <div class="files-links" data-reveal>
             <a class="file-card" href="assets/files/ML_Essentials_Final_Report.pdf" download>
               <span class="file-type">PDF</span>
-              <span><strong>Final report</strong><small>Experiments, results and the honest post-mortem</small></span>
+              <span><strong>Final report</strong><small>Experiments, Table 8 and the honest post-mortem</small></span>
               <span class="file-arrow" aria-hidden="true">↓</span>
             </a>
             <a class="file-card" href="assets/files/final-project-agent-code.zip" download>
               <span class="file-type">ZIP</span>
-              <span><strong>Agent submission</strong><small>The tournament folder, exactly as submitted</small></span>
+              <span><strong>HOPE submission</strong><small>The submitted agent, vendored to run standalone</small></span>
               <span class="file-arrow" aria-hidden="true">↓</span>
             </a>
             <a class="file-card" href="assets/files/bomberman-rl-source.zip" download>
               <span class="file-type">ZIP</span>
-              <span><strong>Training source</strong><small>Environment, bbrl library, configs and candidate model</small></span>
+              <span><strong>Training source</strong><small>Environment, bbrl library, configs and both models</small></span>
               <span class="file-arrow" aria-hidden="true">↓</span>
             </a>
             <a class="file-card" href="https://github.com/umutalperencengiz/bomberman-rl-agent" target="_blank" rel="noopener noreferrer">
               <span class="file-type">GH</span>
-              <span><strong>Repository</strong><small>Every experiment, notebook decision and dead end</small></span>
+              <span><strong>Repository</strong><small>Experiment configs, run summaries and dead ends</small></span>
               <span class="file-arrow" aria-hidden="true">↗</span>
             </a>
           </div>
@@ -385,17 +392,17 @@
           <pre class="clone-block"><code>git clone https://github.com/umutalperencengiz/bomberman-rl-agent.git
 cd bomberman-rl-agent
 pip install -r requirements.txt
-python main.py play --my-agent irmak_umut --scenario classic</code></pre>
+python main.py play --my-agent HOPE --scenario classic</code></pre>
           <div class="files-build">
             <p class="kicker">How this page was built</p>
-            <p>The arena is a dependency-free Canvas port of the original rules. The replay and every number on this page are generated from the repository by <code>tools/build_site_data.py</code> — no hand-typed results.</p>
-            <p class="build-tags"><span>Canvas 2D</span><span>WebAudio</span><span>generated data</span><span>GitHub Pages</span></p>
+            <p>The arena is a dependency-free Canvas port of the original rules. HOPE and Linear Q run their real exported weights in the browser. The replay, boards and every report number are generated from the repository by <code>tools/build_site_data.py</code>.</p>
+            <p class="build-tags"><span>Canvas 2D</span><span>WebAudio</span><span>real weights</span><span>GitHub Pages</span></p>
           </div>
           <dl class="files-facts">
             <div><dt>400</dt><dd>steps in the verified replay</dd></div>
-            <div><dt>13</dt><dd>EK-2 configurations charted</dd></div>
-            <div><dt>10</dt><dd>evaluation seeds per card</dd></div>
-            <div><dt>102</dt><dd>files in the source archive</dd></div>
+            <div><dt>100</dt><dd>rounds per agent in the final card</dd></div>
+            <div><dt>10</dt><dd>boards behind every score</dd></div>
+            <div><dt>6,055</dt><dd>parameters in HOPE</dd></div>
           </dl>
         </div>
       </div>
@@ -408,29 +415,32 @@ python main.py play --my-agent irmak_umut --scenario classic</code></pre>
         <span class="brand-mark" aria-hidden="true"><i></i>B</span>
         <p><strong>BombeRLe</strong><br><span>Agent Lab · 2026</span></p>
       </div>
-      <p class="foot-note">Built by Umut Alperen Cengiz with Irmak. Reinforcement learning coursework and a playable archive of the final Bomberman environment. The original art and rules belong to the course project.</p>
+      <p class="foot-note">Built by Umut Alperen Cengiz with Irmak. Reinforcement learning coursework and a replay archive of the final Bomberman environment. The original art and rules belong to the course project.</p>
       <nav class="foot-links" aria-label="Footer">
-        <a href="#play">Play</a>
+        <a href="#play">Tournament</a>
         <a href="#replay">Replay</a>
         <a href="#source">Source</a>
         <a href="https://github.com/umutalperencengiz/bomberman-rl-agent" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       </nav>
     </div>
     <div class="container foot-bottom">
-      <span>Static site. Real model. One very expensive coin.</span>
+      <span>Static site. Real weights. One very expensive coin.</span>
       <span>2026 · <a href="#top">Back to top ↑</a></span>
     </div>
   </footer>
 
   <noscript>
     <div class="container" style="padding:24px 0;color:#8aa5a2;font-family:monospace;font-size:12px">
-      The arena and the replay need JavaScript. The source, report and data downloads below remain available.
+      The tournament and the replay need JavaScript. The source, report and data downloads below remain available.
     </div>
   </noscript>
 
   <script src="assets/data/stats.js"></script>
   <script src="assets/data/source.js"></script>
   <script src="assets/data/replay.js"></script>
+  <script src="assets/data/models.js"></script>
+  <script src="assets/data/boards.js"></script>
+  <script src="assets/js/policy.js"></script>
   <script src="assets/js/game.js"></script>
   <script src="assets/js/app.js"></script>
 </body>
