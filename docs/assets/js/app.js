@@ -732,6 +732,7 @@
     var overlaySecondary = $("[data-overlay-secondary]");
     var pauseButton = $("[data-pause]");
     var speedButton = $("[data-speed]");
+    var preferredSpeed = 1;
     var soundButton = $("[data-sound]");
     var fullscreenButton = $("[data-fullscreen]");
     var toastEl = $("[data-toast]");
@@ -898,8 +899,50 @@
       }, 260);
     }
 
+    function renderScoreboard(agents) {
+      if (!scoreboard) return;
+      scoreboard.innerHTML = agents
+        .map(function (agent) {
+          var classes = ["score-row"];
+          if (agent.focus) classes.push("is-focus");
+          if (agent.dead) classes.push("is-dead");
+          return (
+            '<div class="' +
+            classes.join(" ") +
+            '">' +
+            '<img src="assets/game/robot-' +
+            esc(agent.color) +
+            '.png" alt="" width="20" height="20">' +
+            '<span class="score-name">' +
+            esc(agent.display) +
+            "</span>" +
+            '<span class="score-val">' +
+            pad(agent.score || 0, 2) +
+            "</span></div>"
+          );
+        })
+        .join("");
+    }
+
+    function previewAgents() {
+      return [
+        {
+          name: selected.name,
+          display: selected.display,
+          color: "blue",
+          score: 0,
+          dead: false,
+          focus: true
+        },
+        { name: "rule_based_agent_0", display: "Rule bot 01", color: "green", score: 0 },
+        { name: "rule_based_agent_1", display: "Rule bot 02", color: "yellow", score: 0 },
+        { name: "rule_based_agent_2", display: "Rule bot 03", color: "pink", score: 0 }
+      ];
+    }
+
     function renderPreview() {
       if (!boards || !boards.length) return;
+      renderScoreboard(previewAgents());
       if (!preview) preview = new window.BombeRLe.Renderer(canvas);
       var state = window.BombeRLe.createState(
         window.BombeRLe.layoutForBoard(boards[0], selected)
@@ -934,29 +977,7 @@
         statusEl.classList.toggle("is-win", !!current.finished);
       }
 
-      if (scoreboard) {
-        scoreboard.innerHTML = state.agents
-          .map(function (agent) {
-            var classes = ["score-row"];
-            if (agent.focus) classes.push("is-focus");
-            if (agent.dead) classes.push("is-dead");
-            return (
-              '<div class="' +
-              classes.join(" ") +
-              '">' +
-              '<img src="assets/game/robot-' +
-              esc(agent.color) +
-              '.png" alt="" width="20" height="20">' +
-              '<span class="score-name">' +
-              esc(agent.display) +
-              "</span>" +
-              '<span class="score-val">' +
-              pad(agent.score, 2) +
-              "</span></div>"
-            );
-          })
-          .join("");
-      }
+      if (scoreboard) renderScoreboard(state.agents);
 
       if (pauseButton) {
         pauseButton.disabled = current.finished || current.roundEnded;
@@ -1006,6 +1027,9 @@
         data.rounds +
         " round" +
         (data.rounds === 1 ? "" : "s") +
+        " · " +
+        data.totalScore +
+        " pts" +
         "</h3></div>" +
         '<span class="summary-tag">' +
         (final ? "final" : "running") +
@@ -1087,6 +1111,8 @@
           "</em> points.",
         copy:
           "<strong>" +
+          summary.totalScore +
+          "</strong> points in total. <strong>" +
           summary.meanCoins.toFixed(2) +
           "</strong> coins and <strong>" +
           summary.meanKills.toFixed(2) +
@@ -1126,13 +1152,13 @@
         boards: boards,
         selected: selected,
         rounds: rounds,
-        speed: 2,
+        speed: preferredSpeed,
         onUpdate: sync,
         onRound: onRound,
         onEnd: onEnd,
         onEvents: onEvents
       });
-      if (speedButton) speedButton.textContent = "Speed 2×";
+      if (speedButton) speedButton.textContent = "Speed: " + preferredSpeed + "×";
       showToast(
         selected.display +
           " · " +
@@ -1226,11 +1252,12 @@
 
     if (speedButton) {
       speedButton.addEventListener("click", function () {
-        if (!session) return;
-        var next = session.speed === 1 ? 2 : session.speed === 2 ? 4 : 1;
-        session.setSpeed(next);
-        speedButton.textContent = "Speed " + next + "×";
-        showToast("Speed " + next + "×");
+        var current = session ? session.speed : preferredSpeed;
+        var next = current === 1 ? 2 : current === 2 ? 4 : 1;
+        preferredSpeed = next;
+        if (session) session.setSpeed(next);
+        speedButton.textContent = "Speed: " + next + "×";
+        showToast("Speed: " + next + "×");
       });
     }
 

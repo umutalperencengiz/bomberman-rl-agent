@@ -1065,8 +1065,8 @@
     this.onRound = options.onRound || function () {};
     this.onEnd = options.onEnd || function () {};
     this.onEvents = options.onEvents || function () {};
-    this.speed = options.speed || 2;
-    this.stepMs = 24;
+    this.speed = options.speed || 1;
+    this.stepMs = 105;
     this.renderer = new Renderer(this.canvas);
     this.rng = makeRng(hashSeed("tournament-" + this.selected.key + "-0"));
     this._acc = 0;
@@ -1203,7 +1203,7 @@
       if (self.finished) return;
       self.roundIndex += 1;
       self.beginRound();
-    }, 850);
+    }, 1800);
   };
 
   TournamentSession.prototype.summary = function () {
@@ -1219,6 +1219,12 @@
     return {
       rounds: results.length,
       results: results,
+      totalScore: results.reduce(function (total, result) {
+        return total + result.score;
+      }, 0),
+      totalCoins: results.reduce(function (total, result) {
+        return total + result.coins;
+      }, 0),
       meanScore: mean("score"),
       meanCoins: mean("coins"),
       meanKills: mean("kills"),

@@ -944,7 +944,7 @@ kbd {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1px;
-  margin-top: 8px;
+  margin: 0 0 8px;
   border: 1px solid var(--line);
   background: var(--line);
 }
